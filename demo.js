@@ -1290,14 +1290,45 @@ function registrarDisparo_(req, resultado) {
   propsUsuario_().setProperty('ATK_LOG', JSON.stringify(l.slice(0, 10)));
 }
 
+/**
+ * Lê o texto de uma notificação de compra do banco. Ex.:
+ *  "Compra aprovada no cartão final 1234 de R$ 47,58 em UBER *TRIP em 03/12 às 18:45."
+ *  "Compra de R$ 21,80 aprovada em BISCOITE PLAZA SUL"   ·   "Você gastou R$ 12,00 no IFOOD"
+ * Devolve null se não for compra (Pix recebido, fatura, estorno, propaganda…).
+ */
+function lerNotificacao_(texto) {
+  const t = String(texto || '').replace(/\s+/g, ' ').trim(), n = norm_(t);
+  if (!t) return null;
+  if (/estorno|cancelad|recusad|negad|nao aprovad|pix recebido|recebeu|transferencia recebida|deposito|fatura (fechou|vence|disponivel)|limite disponivel|cashback|rendeu|oferta|promoc/.test(n)) return null;
+  if (!/compra|gast|pagamento|pagou|debito|credito|aprovad|transacao/.test(n)) return null;
+  const mv = t.match(/R\$\s?(\d{1,3}(?:\.\d{3})*,\d{2}|\d+(?:[.,]\d{2})?)/);
+  if (!mv) return null;
+  // tira "no cartão (de crédito) final 1234" do caminho antes de procurar a loja
+  const depois = t.slice(mv.index + mv[0].length).replace(/\b(?:no|com o|com|do)\s+cart[aã]o\b[^,.;]*?final\s+\d{4}/i, '');
+  let loja = '';
+  const ml = depois.match(/^[^a-z0-9]*?(?:aprovad[ao]s?\s+)?(?:\b(?:em|no|na|com|para)\b)\s+(.+?)(?=\s+(?:em|dia|no dia|às|as)\s+\d|\s+às\b|[.,;!]\s|[.;!]$|$)/i);
+  if (ml) loja = ml[1];
+  if (!loja) { const ma = t.match(/(?:\b(?:em|no|na)\b)\s+([A-Z0-9*][A-Z0-9 *&'.-]{2,})/); if (ma) loja = ma[1]; }
+  loja = loja.replace(/\b(cart[aã]o|final)\b.*$/i, '').replace(/[.,;]+$/, '').trim();
+  const mc = t.match(/final\s+(\d{4})/i);
+  return { valor: mv[1], loja: loja || 'Compra no cartão', cartao: mc ? 'final ' + mc[1] : '' };
+}
+
 function lancarAtalhoValido_(req, email) {
+  if (req.texto && !req.valor) {
+    const lido = lerNotificacao_(String(req.titulo || '') + ' ' + String(req.texto));
+    if (!lido) return { ok: true, msg: 'Ignorado (não é compra)' };
+    req.valor = lido.valor; req.loja = lido.loja;
+    req.cartao = [String(req.app || '').trim(), lido.cartao].filter(String).join(' ') || req.cartao;
+  }
   const valor = valorLivre_(req.valor);
   if (!valor) throw new Error('Valor não recebido do Atalhos.');
   const loja = nomeLoja_(req.loja);
-  // o Atalhos às vezes dispara duas vezes: ignora o mesmo valor+loja em 3 minutos
-  const c = CacheService.getScriptCache(), kd = 'atk_' + hashHex_(email + loja + valor).slice(0, 24);
-  if (c.get(kd)) return { ok: true, msg: 'Já lançado: ' + loja };
-  c.put(kd, '1', 180);
+  // mesma compra pode chegar 2x (aproximação + notificação do banco, ou disparo repetido):
+  // ignora o mesmo valor em 15 minutos
+  const c = CacheService.getScriptCache(), kd = 'atk_' + hashHex_(email + ':' + valor).slice(0, 24);
+  if (c.get(kd)) return { ok: true, msg: 'Já lançado: ' + loja + ' ' + brl_(valor) };
+  c.put(kd, '1', 900);
   const base = lerBase_(), eu = base.pes.filter(p => p.emails.indexOf(email) >= 0)[0];
   salvarLanc_({ tipo: TIPO.desp, desc: loja, cat: categoriaPara_(loja, TIPO.desp), valor: valor, data: new Date(),
     quem: eu ? eu.nome : CASA, pag: String(req.cartao || 'Apple Pay').trim().slice(0, 40), status: 'pago' }, email, 'apple pay');

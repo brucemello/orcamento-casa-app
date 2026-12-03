@@ -288,7 +288,7 @@ nav .fab svg{width:28px;height:28px}
 <div class="sync" id="sync">Salvando…</div>
 
 <script src="config.js"></script>
-<script>window.VERSAO_WEB = '8f2ee5b · 03/12 18:17';</script>
+<script>window.VERSAO_WEB = 'a3d58b3 · 03/12 19:04';</script>
 <script src="api.js"></script>
 <script>
 /* ======================================================================= ícones */
@@ -800,6 +800,13 @@ function atalhoHtml(chave) {
     'Depois, mostre uma notificação com o conteúdo retornado pelo URL. Nome do atalho: Apple Pay → Orçamento';
   h += '<div class="f"><label>' + (chave ? '3' : '1') + '. Texto para o Atalhos (iOS 27)</label><textarea readonly style="width:100%;min-height:120px;border:1px solid var(--line);background:var(--bg);border-radius:12px;padding:10px;font:inherit;font-size:12px;color:inherit">' + esc(prompt) + '</textarea>' +
     '<button class="chip on" style="margin-top:8px" data-copiar="' + esc(prompt) + '">Copiar texto</button>' + (chave ? '' : ' <small style="color:var(--muted)">troque COLE_SUA_CHAVE_AQUI pela chave (ou gere uma nova abaixo)</small>') + '</div>';
+  const prompt2 = 'Crie uma automação que rode imediatamente, sem pedir confirmação, sempre que eu receber uma notificação dos apps dos meus bancos (Itaú e BTG Pactual) (gatilho Notificação). ' +
+    'Quando ela rodar, use a ação "Obter Conteúdo do URL" com URL ' + url + ', método POST e corpo JSON com 5 campos de texto: ' +
+    '"acao" = atalho; "chave" = ' + (chave || 'COLE_SUA_CHAVE_AQUI') + '; "app" = o nome do app da notificação; "titulo" = o título da notificação; "texto" = o texto (corpo) da notificação. ' +
+    'Depois, se o conteúdo retornado pelo URL contiver ✅, mostre uma notificação com esse conteúdo. Nome do atalho: Banco → Orçamento';
+  h += '<div class="f"><label>' + (chave ? '4' : '2') + '. Para pegar QUALQUER compra (Uber, iFood, online, cartão físico): notificação do banco</label><textarea readonly style="width:100%;min-height:120px;border:1px solid var(--line);background:var(--bg);border-radius:12px;padding:10px;font:inherit;font-size:12px;color:inherit">' + esc(prompt2) + '</textarea>' +
+    '<button class="chip on" style="margin-top:8px" data-copiar="' + esc(prompt2) + '">Copiar texto</button>' +
+    '<div class="note" style="margin-top:8px">Precisa das notificações de compra ligadas no app do banco. Pode usar os dois atalhos juntos: a mesma compra (mesmo valor em 15 min) não é lançada duas vezes. Notificações que não são compra (Pix recebido, fatura, propaganda) são ignoradas.</div></div>';
   h += '<ol style="padding-left:20px;margin:0 0 14px;line-height:1.55;font-size:14px">' +
     '<li>Abra <b>Atalhos</b> › <b>+</b> (novo atalho) e cole o texto em <b>Descrever um Atalho</b>.</li>' +
     '<li>Confira: no topo o gatilho <b>"Quando um cartão ou passe da Carteira for tocado"</b> com seus cartões marcados; embaixo <b>Obter conteúdo do URL</b> (POST, JSON) com os campos <code>acao</code>, <code>chave</code>, <code>valor</code>, <code>loja</code>, <code>cartao</code>.</li>' +
