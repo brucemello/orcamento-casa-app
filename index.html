@@ -288,7 +288,7 @@ nav .fab svg{width:28px;height:28px}
 <div class="sync" id="sync">Salvando…</div>
 
 <script src="config.js"></script>
-<script>window.VERSAO_WEB = '0ec1cb2 · 03/12 17:12';</script>
+<script>window.VERSAO_WEB = '042ce8b · 03/12 18:08';</script>
 <script src="api.js"></script>
 <script>
 /* ======================================================================= ícones */
@@ -789,14 +789,19 @@ function atalhoHtml(chave) {
   h += '<div class="note">Cada vez que você pagar <b>aproximando o iPhone ou o relógio</b> com um cartão da Carteira, o iPhone manda valor, loja e cartão para o app, que lança como <b>despesa paga</b> (categoria pela loja). Monte uma vez no app <b>Atalhos</b>:</div>';
   if (chave) h += campo('1. Endereço (URL)', url, true) + campo('2. Sua chave do atalho (aparece só agora)', chave, true);
   else h += '<div class="note">A chave já foi gerada e só aparece uma vez. Se precisar montar o atalho de novo, gere outra (a antiga para de funcionar).</div>';
+  const prompt = 'Crie uma automação que rode imediatamente, sem pedir confirmação, sempre que eu pagar por aproximação com qualquer cartão da Carteira (gatilho Transação). ' +
+    'Quando ela rodar, use a ação "Obter Conteúdo do URL" com URL ' + url + ', método POST e corpo JSON com 5 campos de texto: ' +
+    '"acao" = atalho; "chave" = ' + (chave || 'COLE_SUA_CHAVE_AQUI') + '; "valor" = o valor da transação; "loja" = o nome do comerciante da transação; "cartao" = o nome do cartão usado. ' +
+    'Depois, mostre uma notificação com o conteúdo retornado pelo URL. Nome do atalho: Apple Pay → Orçamento';
+  h += '<div class="f"><label>' + (chave ? '3' : '1') + '. Texto para o Atalhos (iOS 27)</label><textarea readonly style="width:100%;min-height:120px;border:1px solid var(--line);background:var(--bg);border-radius:12px;padding:10px;font:inherit;font-size:12px;color:inherit">' + esc(prompt) + '</textarea>' +
+    '<button class="chip on" style="margin-top:8px" data-copiar="' + esc(prompt) + '">Copiar texto</button>' + (chave ? '' : ' <small style="color:var(--muted)">troque COLE_SUA_CHAVE_AQUI pela chave (ou gere uma nova abaixo)</small>') + '</div>';
   h += '<ol style="padding-left:20px;margin:0 0 14px;line-height:1.55;font-size:14px">' +
-    '<li>Abra <b>Atalhos</b> › aba <b>Automação</b> › <b>+</b> e escolha <b>Transação</b>.</li>' +
-    '<li>Marque os cartões, deixe todas as categorias e escolha <b>Executar Imediatamente</b> › Avançar › <b>Nova Automação em Branco</b>.</li>' +
-    '<li>Adicione a ação <b>Obter Conteúdo do URL</b> e cole o <b>endereço</b> acima.</li>' +
-    '<li>Toque em <b>⌄</b>: <b>Método = POST</b>, <b>Corpo da Solicitação = JSON</b>, e adicione 5 campos de texto:' +
-    '<br>• <code>acao</code> = <code>atalho</code><br>• <code>chave</code> = sua chave<br>• <code>valor</code> = variável do <b>valor</b> da transação<br>• <code>loja</code> = variável do <b>comerciante</b><br>• <code>cartao</code> = variável do <b>cartão</b></li>' +
-    '<li>(Opcional) Adicione <b>Mostrar Notificação</b> com o <b>Conteúdo do URL</b> para ver "✅ … lançado".</li></ol>';
-  h += '<div class="note">Funciona com pagamentos por aproximação na Carteira. Compras online ou com o cartão físico não disparam a automação; essas você lança pelo <b>+</b>. Os nomes das variáveis aparecem ao tocar no campo (Entrada do Atalho).</div>';
+    '<li>Abra <b>Atalhos</b> › <b>+</b> (novo atalho) e cole o texto em <b>Descrever um Atalho</b>.</li>' +
+    '<li>Confira: no topo o gatilho <b>"Quando um cartão ou passe da Carteira for tocado"</b> com seus cartões marcados; embaixo <b>Obter conteúdo do URL</b> (POST, JSON) com os campos <code>acao</code>, <code>chave</code>, <code>valor</code>, <code>loja</code>, <code>cartao</code>.</li>' +
+    '<li><b>valor</b>, <b>loja</b> e <b>cartao</b> precisam ser variáveis da transação (Entrada do Atalho), não texto.</li>' +
+    '<li>Ligue a chave no topo do atalho e confira em <b>Atalhos › Automações</b> que ela está ativa e em <b>Executar Imediatamente</b>.</li>' +
+    '<li>Teste: troque por um instante valor por <code>1</code> e loja por <code>Teste</code> e toque ▶︎ — deve aparecer "✅ Teste R$ 1,00 lançado". Rodando com ▶︎ sem trocar, dá "Valor não recebido" (normal: não houve compra).</li></ol>';
+  h += '<div class="note">Só dispara em pagamento por <b>aproximação pela Carteira</b> (iPhone ou Apple Watch). Cartão físico, compra online, app ou Pix não disparam; esses você lança pelo <b>+</b>. Alguns cartões/bancos podem não acionar o gatilho.</div>';
   h += '<button class="btn" data-atalho="novo">' + (chave ? 'Gerar outra chave' : 'Gerar nova chave') + '</button>';
   if (!chave) h += '<button class="btn ghost" data-atalho="off" style="margin-top:10px">Desligar lançamento automático</button>';
   return h;
