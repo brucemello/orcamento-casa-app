@@ -109,7 +109,9 @@
         if (!r.ok) throw new Error(r.erro);
         LS.set('oc_token', r.r.token);
         el.classList.remove('on'); logando = false;
+        window.__entrouComCodigo = true;
         const lk = document.getElementById('lock'); if (lk) lk.classList.remove('on');
+        if (window.LOCK) window.LOCK.aberta = false;
         const pend = fila.splice(0);
         if (pend.length) pend.forEach(p => chamar.apply(null, p)); else if (window.iniciar) window.iniciar();
       } catch (e) { aviso(e.message, true); $('lgEntrar').disabled = false; }
