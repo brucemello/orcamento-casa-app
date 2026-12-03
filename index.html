@@ -287,7 +287,7 @@ nav .fab svg{width:28px;height:28px}
 <div class="sync" id="sync">Salvando…</div>
 
 <script src="config.js"></script>
-<script>window.VERSAO_WEB = '36971ad · 03/12 15:15';</script>
+<script>window.VERSAO_WEB = 'ee06c35 · 03/12 15:15';</script>
 <script src="api.js"></script>
 <script>
 /* ======================================================================= ícones */
@@ -456,7 +456,7 @@ function vInicio() {
   const totPagar = r.despesas + Math.max(0, r.guardado);
   const pctPago = totPagar ? Math.round((totPagar - faltaTotal) / totPagar * 100) : 100;
   h += '<section class="sec"><h2>Disponível × falta pagar</h2><div class="card pad"><div class="disp">' +
-    '<div><small>Disponível agora</small><b class="num money" style="color:' + (r.realizado < 0 ? 'var(--desp)' : 'var(--rec)') + '">' + brl(r.realizado) + '</b><small class="num">recebido <span class="money">' + brl(r.recebido) + '</span><br>− pago <span class="money">' + brl(r.pago + Math.max(0, r.realizado === r.recebido - r.pago ? 0 : r.recebido - r.pago - r.realizado)) + '</span></small></div>' +
+    '<div><small>Disponível agora</small><b class="num money" style="color:' + (r.realizado < 0 ? 'var(--desp)' : 'var(--rec)') + '">' + brl(r.realizado) + '</b><small class="num">recebido <span class="money">' + brl(r.recebido) + '</span><br>− pago <span class="money">' + brl(r.recebido - r.realizado) + '</span></small></div>' +
     '<div><small>Falta pagar</small><b class="num money" style="color:var(--desp)">' + brl(faltaTotal) + '</b><small>' + faltaPagar.length + ' conta' + (faltaPagar.length === 1 ? '' : 's') + (r.aReceber ? ' · a receber <span class="money">' + brl(r.aReceber) + '</span>' : '') + '</small></div>' +
     (r.aReceber && r.realizado < 0 ? '<div class="full" style="display:block;font-size:12px;color:var(--muted)">⚠️ Negativo porque ainda tem <b class="money">' + brl(r.aReceber) + '</b> de receita não marcada como recebida. Quando o salário cair, toque no círculo dele em Transações.</div>' : '') +
     '<div class="full"><span style="font-weight:700">Depois de pagar tudo, sobra</span><b class="num money" style="color:' + (r.saldo < 0 ? 'var(--desp)' : 'var(--rec)') + '">' + brl(r.realizado - faltaTotal + r.aReceber) + '</b></div></div>' +
