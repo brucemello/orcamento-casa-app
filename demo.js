@@ -144,10 +144,10 @@ const REGRAS_CATEGORIA = [
   [/cartao|visa|master|nubank|picpay|fatura/, 'Cartão de crédito'],
   [/condominio|habitacao|aluguel|casa praia|\baide\b|diarista|iptu|financiamento/, 'Casa'],
   [/\bluz\b|energia|\bgas\b|vivo|internet|\bagua\b|telefone|claro|\btim\b/, 'Contas'],
-  [/mercado|supermerc|feira|padaria|acougue|hortifruti/, 'Mercado'],
-  [/carro|seguro|combustivel|gasolina|uber|estacion|ipva|pedagio/, 'Transporte'],
-  [/volei|academia|personal|smartfit|convenio|farmacia|remedio|medic|dentista|plano de saude/, 'Saúde e esporte'],
-  [/lazer|saida|viagem|\bbar\b|restaurante|ifood|cinema|amorcao|netflix|spotify|streaming|show/, 'Lazer'],
+  [/mercado|supermerc|feira|padaria|acougue|hortifruti|carrefour|assai|atacad|pao de acucar|extra hiper|dia %|oba/, 'Mercado'],
+  [/carro|seguro|combustivel|gasolina|posto|shell|ipiranga|uber|99 ?app|99pop|estacion|ipva|pedagio|sem parar|veloe/, 'Transporte'],
+  [/volei|academia|personal|smartfit|convenio|farmacia|drogaria|droga ?raia|drogasil|pague menos|remedio|medic|dentista|plano de saude/, 'Saúde e esporte'],
+  [/lazer|saida|viagem|\bbar\b|restaurante|lanchonete|ifood|rappi|mcdonald|burger|outback|starbucks|cinema|cinemark|amorcao|netflix|spotify|streaming|show/, 'Lazer'],
   [/\bmae\b|\bpai\b|familia/, 'Família'],
   [/uso diario|dia a dia/, 'Dia a dia'],
   [/iphone|panetone|brinde|presente|compra|roupa/, 'Compras']
@@ -915,6 +915,7 @@ function dadosMes_(chave, email) {
     pin: travaAtiva_(),
     temPin: pinAtivo_(),
     temBio: credsBio_().length > 0,
+    temAtalho: atalhoAtivo_(),
     fixos: base.fixos.map(f => ({
       id: f.id, tipo: f.tipo, desc: f.desc, cat: f.cat, valor: f.valor, dia: f.dia, util: f.util, quem: f.quem, pag: f.pag,
       cx: f.cx, inicio: f.inicio, parcelas: f.parcelas, ativo: f.ativo, parcelaAtual: parcelaNoMes_(f, chave)
@@ -1054,11 +1055,12 @@ function rotear_(req) {
   if (req.acao === 'codigo') return enviarCodigo_(req.email);
   if (req.acao === 'entrar') return entrarComCodigo_(req.email, req.codigo);
   if (req.acao === 'ping') return { ok: true };
+  if (req.acao === 'atalho') return lancarAtalho_(req);
   const ACOES_ = {
     apiDados: apiDados, apiMarcar: apiMarcar, apiSalvar: apiSalvar, apiExcluir: apiExcluir, apiPrefs: apiPrefs,
     apiPinStatus: apiPinStatus, apiPinEntrar: apiPinEntrar, apiPinDefinir: apiPinDefinir, apiPinBloquear: apiPinBloquear,
     apiBioRegistrar: apiBioRegistrar, apiBioEntrar: apiBioEntrar, apiBioRemover: apiBioRemover,
-    apiPublicar: apiPublicar, apiSair: apiSair
+    apiPublicar: apiPublicar, apiSair: apiSair, apiAtalhoChave: apiAtalhoChave, apiAtalhoRemover: apiAtalhoRemover
   };
   const fn = ACOES_[req.acao];
   if (!fn) throw new Error('Ação inválida');
@@ -1184,6 +1186,56 @@ function apiBioRemover(credId) {
   const l = credId ? credsBio_().filter(x => x !== credId) : [];
   if (l.length) propsUsuario_().setProperty('BIO', JSON.stringify(l)); else propsUsuario_().deleteProperty('BIO');
   return true;
+}
+
+/* ------------------------------------------------------------------ Apple Pay (automação "Transação" do app Atalhos) */
+// O iPhone chama POST /exec com {acao:'atalho', chave, valor, loja, cartao} a cada pagamento por aproximação.
+// A chave é só para isso (lança despesas); não abre o app nem lê dados.
+
+function apiAtalhoChave() {
+  exigirApp_();
+  apiAtalhoRemover();
+  const chave = 'ap_' + aleatorio_().slice(0, 40), h = hashHex_(chave).slice(0, 32);
+  PropertiesService.getScriptProperties().setProperty('ATK_' + h, chaveUsuario_());
+  propsUsuario_().setProperty('ATK', h);
+  return { chave: chave };
+}
+
+function apiAtalhoRemover() {
+  exigirAcesso_();
+  const h = propsUsuario_().getProperty('ATK');
+  if (h) { PropertiesService.getScriptProperties().deleteProperty('ATK_' + h); propsUsuario_().deleteProperty('ATK'); }
+  return true;
+}
+
+function atalhoAtivo_() { return !!propsUsuario_().getProperty('ATK'); }
+
+/** "R$ 45,90", "45.90", "BRL 1.234,56" -> número */
+function valorLivre_(v) { return Math.abs(num_(String(v == null ? '' : v).replace(/[^\d,.\-]/g, ''))); }
+
+/** "IFOOD *RESTAURANTE" -> "Ifood Restaurante" */
+function nomeLoja_(s) {
+  s = String(s || '').replace(/[*_#]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!s) return 'Compra Apple Pay';
+  return s === s.toUpperCase() ? s.toLowerCase().replace(/(^|\s)\S/g, c => c.toUpperCase()) : s;
+}
+
+function lancarAtalho_(req) {
+  const h = hashHex_(String(req.chave || '')).slice(0, 32);
+  const email = PropertiesService.getScriptProperties().getProperty('ATK_' + h);
+  if (!email || !autorizado_(email)) throw new Error('Chave do atalho inválida. Gere outra em Mais › Apple Pay.');
+  EMAIL_API_ = email;
+  const valor = valorLivre_(req.valor);
+  if (!valor) throw new Error('Valor não recebido do Atalhos.');
+  const loja = nomeLoja_(req.loja);
+  // o Atalhos às vezes dispara duas vezes: ignora o mesmo valor+loja em 3 minutos
+  const c = CacheService.getScriptCache(), kd = 'atk_' + hashHex_(email + loja + valor).slice(0, 24);
+  if (c.get(kd)) return { ok: true, msg: 'Já lançado: ' + loja };
+  c.put(kd, '1', 180);
+  const base = lerBase_(), eu = base.pes.filter(p => p.emails.indexOf(email) >= 0)[0];
+  salvarLanc_({ tipo: TIPO.desp, desc: loja, cat: categoriaPara_(loja, TIPO.desp), valor: valor, data: new Date(),
+    quem: eu ? eu.nome : CASA, pag: String(req.cartao || 'Apple Pay').trim().slice(0, 40), status: 'pago' }, email, 'apple pay');
+  return { ok: true, msg: '✅ ' + loja + ' ' + brl_(valor) + ' lançado' };
 }
 
 // ---- src/app/Setup.js
