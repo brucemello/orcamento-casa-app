@@ -164,8 +164,11 @@
     entrarDeNovo() { LS.del('oc_token'); logando = false; mostrarLogin('Entre com o código para desbloquear'); },
     async atualizar() {
       const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration();
-      if (reg) { await reg.update(); if (reg.waiting) { reg.waiting.postMessage('ativar'); return 'nova'; } }
-      return 'ok';
+      if (reg) { await reg.update(); if (reg.waiting) { reg.waiting.postMessage('ativar'); return 'nova'; } if (reg.installing) return 'nova'; }
+      // garante: limpa as cópias e recarrega da rede
+      try { (await caches.keys()).forEach(k => caches.delete(k)); } catch (e) { }
+      location.reload();
+      return 'nova';
     },
     versao: window.VERSAO_WEB || 'dev',
     instalado: () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true
@@ -177,21 +180,17 @@
     document.body.appendChild(b);
   });
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    // versão nova: o service worker assume sozinho; recarrega assim que não houver formulário aberto
     let recarregou = false;
-    navigator.serviceWorker.addEventListener('controllerchange', () => { if (!recarregou) { recarregou = true; location.reload(); } });
-    navigator.serviceWorker.register('sw.js').then(reg => {
-      const avisar = w => {
-        const t = document.getElementById('toast');
-        const b = document.createElement('button');
-        b.className = 'upd'; b.textContent = '✨ Nova versão — tocar para atualizar';
-        b.onclick = () => w.postMessage('ativar');
-        document.body.appendChild(b);
-      };
-      if (reg.waiting && navigator.serviceWorker.controller) avisar(reg.waiting);
-      reg.addEventListener('updatefound', () => {
-        const w = reg.installing;
-        w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) avisar(w); });
-      });
+    const recarregar = () => {
+      if (recarregou) return;
+      const sheet = document.getElementById('sheet');
+      if (sheet && sheet.classList.contains('on')) return setTimeout(recarregar, 3000);
+      recarregou = true; location.reload();
+    };
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (navigator.serviceWorker.controller) recarregar(); });
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+      reg.update().catch(() => { });
       document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => { }); });
     });
   }
