@@ -916,6 +916,8 @@ function dadosMes_(chave, email) {
     temPin: pinAtivo_(),
     temBio: credsBio_().length > 0,
     temAtalho: atalhoAtivo_(),
+    temSenha: senhaAtiva_(),
+    disparos: (function () { try { return JSON.parse(propsUsuario_().getProperty('ATK_LOG') || '[]'); } catch (e) { return []; } })(),
     fixos: base.fixos.map(f => ({
       id: f.id, tipo: f.tipo, desc: f.desc, cat: f.cat, valor: f.valor, dia: f.dia, util: f.util, quem: f.quem, pag: f.pag,
       cx: f.cx, inicio: f.inicio, parcelas: f.parcelas, ativo: f.ativo, parcelaAtual: parcelaNoMes_(f, chave)
@@ -1054,13 +1056,15 @@ function doPost(e) {
 function rotear_(req) {
   if (req.acao === 'codigo') return enviarCodigo_(req.email);
   if (req.acao === 'entrar') return entrarComCodigo_(req.email, req.codigo);
+  if (req.acao === 'entrarSenha') return entrarComSenha_(req.email, req.senha);
   if (req.acao === 'ping') return { ok: true };
   if (req.acao === 'atalho') return lancarAtalho_(req);
   const ACOES_ = {
     apiDados: apiDados, apiMarcar: apiMarcar, apiSalvar: apiSalvar, apiExcluir: apiExcluir, apiPrefs: apiPrefs,
     apiPinStatus: apiPinStatus, apiPinEntrar: apiPinEntrar, apiPinDefinir: apiPinDefinir, apiPinBloquear: apiPinBloquear,
     apiBioRegistrar: apiBioRegistrar, apiBioEntrar: apiBioEntrar, apiBioRemover: apiBioRemover,
-    apiPublicar: apiPublicar, apiSair: apiSair, apiAtalhoChave: apiAtalhoChave, apiAtalhoRemover: apiAtalhoRemover
+    apiPublicar: apiPublicar, apiSair: apiSair, apiAtalhoChave: apiAtalhoChave, apiAtalhoRemover: apiAtalhoRemover,
+    apiSenhaDefinir: apiSenhaDefinir
   };
   const fn = ACOES_[req.acao];
   if (!fn) throw new Error('Ação inválida');
@@ -1131,11 +1135,54 @@ function entrarComCodigo_(email, codigo) {
   }
   c.remove(k);
   if (!autorizado_(email)) throw new Error('Acesso restrito.');
+  // entrar com código vale como desbloqueio (serve para quem esqueceu o PIN ou trocou de aparelho)
+  return novaSessao_(email, true);
+}
+
+function novaSessao_(email, desbloqueia) {
   const token = aleatorio_(), id = hashHex_(token).slice(0, 32);
   PropertiesService.getScriptProperties().setProperty('SES_' + id, JSON.stringify({ e: email, x: Date.now() + SESSAO_DIAS * 864e5 }));
-  // entrar com código vale como desbloqueio (serve para quem esqueceu o PIN ou trocou de aparelho)
-  c.put('lk_' + id, '1', PIN_MINUTOS * 60);
+  if (desbloqueia) CacheService.getScriptCache().put('lk_' + id, '1', PIN_MINUTOS * 60);
   return { token: token, email: email };
+}
+
+/* ------------------------------------------------------------------ senha de login (opcional) */
+// Hash com sal e várias rodadas de SHA-256; 5 erros seguidos bloqueiam 15 min por e-mail.
+
+function hashSenha_(senha, sal) {
+  let h = sal + ':' + senha;
+  for (let i = 0; i < 400; i++) h = hashHex_(h + ':' + sal);
+  return h;
+}
+
+function apiSenhaDefinir(senha) {
+  exigirApp_();
+  const up = propsUsuario_();
+  senha = String(senha || '');
+  if (!senha) { up.deleteProperty('SENHA_HASH'); up.deleteProperty('SENHA_SAL'); return false; }
+  if (senha.length < 8) throw new Error('A senha precisa ter pelo menos 8 caracteres.');
+  if (/^(\d)\1+$|^(12345678|123456789|87654321|senha123|password)$/i.test(senha)) throw new Error('Senha fácil demais. Escolha outra.');
+  const sal = aleatorio_().slice(0, 24);
+  up.setProperty('SENHA_SAL', sal);
+  up.setProperty('SENHA_HASH', hashSenha_(senha, sal));
+  return true;
+}
+
+function senhaAtiva_() { return !!propsUsuario_().getProperty('SENHA_HASH'); }
+
+function entrarComSenha_(email, senha) {
+  email = String(email || '').trim().toLowerCase();
+  const c = CacheService.getScriptCache(), ke = 'se_' + hashHex_(email).slice(0, 24);
+  const erros = +(c.get(ke) || 0);
+  if (erros >= 5) throw new Error('Muitas tentativas. Espere 15 minutos ou entre com o código por e-mail.');
+  const sp = PropertiesService.getScriptProperties();
+  const h = sp.getProperty('U:' + email + ':SENHA_HASH'), sal = sp.getProperty('U:' + email + ':SENHA_SAL') || '';
+  if (!h || !autorizado_(email) || hashSenha_(String(senha || ''), sal) !== h) {
+    c.put(ke, String(erros + 1), 900);
+    throw new Error('E-mail ou senha incorretos.');
+  }
+  c.put(ke, '0', 900);
+  return novaSessao_(email, false); // a trava do app (PIN/Face ID) continua valendo
 }
 
 /** Valida o token; renova quando falta menos da metade do prazo. */
@@ -1225,6 +1272,25 @@ function lancarAtalho_(req) {
   const email = PropertiesService.getScriptProperties().getProperty('ATK_' + h);
   if (!email || !autorizado_(email)) throw new Error('Chave do atalho inválida. Gere outra em Mais › Apple Pay.');
   EMAIL_API_ = email;
+  try {
+    const r = lancarAtalhoValido_(req, email);
+    registrarDisparo_(req, r.msg);
+    return r;
+  } catch (e) {
+    registrarDisparo_(req, '⚠️ ' + String(e.message || e));
+    throw e;
+  }
+}
+
+/** Guarda os 10 últimos disparos do atalho (para conferir no app se a automação está chegando). */
+function registrarDisparo_(req, resultado) {
+  let l = [];
+  try { l = JSON.parse(propsUsuario_().getProperty('ATK_LOG') || '[]'); } catch (e) { }
+  l.unshift({ em: Utilities.formatDate(new Date(), tz_(), 'dd/MM HH:mm'), loja: String(req.loja || '').slice(0, 40), valor: String(req.valor == null ? '' : req.valor).slice(0, 20), r: String(resultado).slice(0, 80) });
+  propsUsuario_().setProperty('ATK_LOG', JSON.stringify(l.slice(0, 10)));
+}
+
+function lancarAtalhoValido_(req, email) {
   const valor = valorLivre_(req.valor);
   if (!valor) throw new Error('Valor não recebido do Atalhos.');
   const loja = nomeLoja_(req.loja);

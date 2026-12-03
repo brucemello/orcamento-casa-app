@@ -63,9 +63,10 @@
   window.google = { script: { run: runner(null, null) } };
 
   /* ------------------------------------------------------------- login */
-  function mostrarLogin(msg) {
-    if (logando) return;
+  function mostrarLogin(msg, modo) {
+    if (logando && !modo) return;
     logando = true;
+    modo = modo || (LS.get('oc_temsenha') === '1' ? 'senha' : 'codigo');
     let el = document.getElementById('login');
     if (!el) {
       el = document.createElement('div');
@@ -74,27 +75,67 @@
       document.body.appendChild(el);
     }
     el.classList.add('on');
-    el.innerHTML = '<div class="av">🏠</div><b style="font-size:22px">Orçamento Casa</b>' +
-      '<small id="lgMsg" style="margin:6px 0 18px">' + (msg || 'Entre com o seu e-mail') + '</small>' +
+    const foto = LS.get('oc_foto');
+    el.innerHTML = '<div class="av" style="' + (foto ? 'background-image:url(' + foto + ');background-size:cover;background-position:center' : '') + '">' + (foto ? '' : '🏠') + '</div>' +
+      '<b style="font-size:22px">Orçamento Casa</b>' +
+      '<small id="lgMsg" style="margin:6px 0 18px">' + (msg || (modo === 'senha' ? 'Entre com e-mail e senha' : 'Entre com o seu e-mail')) + '</small>' +
       (apiUrl() ? '' : '<input id="lgApi" class="lgin" placeholder="Endereço do servidor (link /exec)" autocapitalize="off">') +
-      '<input id="lgEmail" class="lgin" type="email" inputmode="email" autocomplete="email" autocapitalize="off" placeholder="seu@gmail.com" value="' + (LS.get('oc_email') || '') + '">' +
-      '<button id="lgBtn" class="lgbtn">Receber código</button>' +
-      '<a class="lglink" href="?demo" style="display:block">Ver demonstração (dados fictícios)</a>' +
-      '<div id="lgCod" style="display:none;width:100%;max-width:320px">' +
-      '<input id="lgCodigo" class="lgin" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="Código de 6 números" style="letter-spacing:6px;text-align:center;font-size:22px">' +
-      '<button id="lgEntrar" class="lgbtn">Entrar</button><button id="lgVoltar" class="lglink">Usar outro e-mail / reenviar</button></div>';
+      '<input id="lgEmail" class="lgin" type="email" inputmode="email" autocomplete="username" autocapitalize="off" placeholder="seu@gmail.com" value="' + (LS.get('oc_email') || '') + '">' +
+      (modo === 'senha'
+        ? '<input id="lgSenha" class="lgin" type="password" autocomplete="current-password" placeholder="Senha">' +
+          '<button id="lgBtnSenha" class="lgbtn">Entrar</button>' +
+          '<button id="lgTroca" class="lglink">Entrar com código por e-mail</button>'
+        : '<button id="lgBtn" class="lgbtn">Receber código</button>' +
+          '<div id="lgCod" style="display:none;width:100%;max-width:320px">' +
+          '<input id="lgCodigo" class="lgin" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="Código de 6 números" style="letter-spacing:6px;text-align:center;font-size:22px">' +
+          '<button id="lgEntrar" class="lgbtn">Entrar</button><button id="lgVoltar" class="lglink">Usar outro e-mail / reenviar</button></div>' +
+          '<button id="lgTroca" class="lglink">Entrar com senha</button>') +
+      '<a class="lglink" href="?demo" style="display:block">Ver demonstração (dados fictícios)</a>';
     const $ = id => document.getElementById(id);
     const aviso = (t, err) => { $('lgMsg').textContent = t; $('lgMsg').style.color = err ? '#ffe4e4' : ''; };
+    const guardarApi = () => {
+      if (!$('lgApi')) return true;
+      const u = $('lgApi').value.trim();
+      if (!/^https:\/\/script\.google\.com\/macros\/s\/.+\/exec$/.test(u)) { aviso('Cole o link do servidor que termina em /exec', true); return false; }
+      LS.set('oc_api', u); return true;
+    };
+    const lerEmail = () => { const e = $('lgEmail').value.trim().toLowerCase(); if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) { aviso('E-mail inválido', true); return ''; } return e; };
+    const concluir = (r, porCodigo) => {
+      LS.set('oc_token', r.token);
+      el.classList.remove('on'); logando = false;
+      window.__entrouComCodigo = !!porCodigo;
+      const lk = document.getElementById('lock'); if (lk) lk.classList.remove('on');
+      if (window.LOCK) window.LOCK.aberta = false;
+      const pend = fila.splice(0);
+      if (pend.length) pend.forEach(p => chamar.apply(null, p)); else if (window.iniciar) window.iniciar();
+    };
+    $('lgTroca').onclick = () => { logando = false; mostrarLogin('', modo === 'senha' ? 'codigo' : 'senha'); };
+    if (modo === 'senha') {
+      const entrarSenha = async () => {
+        if (!guardarApi()) return;
+        const email = lerEmail(); if (!email) return;
+        const senha = $('lgSenha').value;
+        if (!senha) return aviso('Digite a senha', true);
+        $('lgBtnSenha').disabled = true; aviso('Conferindo…');
+        try {
+          const r = await post({ acao: 'entrarSenha', email: email, senha: senha });
+          if (!r.ok) throw new Error(r.erro);
+          LS.set('oc_email', email); concluir(r.r, false);
+        } catch (e) { aviso(e.message, true); $('lgBtnSenha').disabled = false; }
+      };
+      $('lgBtnSenha').onclick = entrarSenha;
+      $('lgSenha').onkeydown = e => { if (e.key === 'Enter') entrarSenha(); };
+      return;
+    }
     $('lgBtn').onclick = async () => {
-      if ($('lgApi')) { const u = $('lgApi').value.trim(); if (!/^https:\/\/script\.google\.com\/macros\/s\/.+\/exec$/.test(u)) return aviso('Cole o link do servidor que termina em /exec', true); LS.set('oc_api', u); }
-      const email = $('lgEmail').value.trim().toLowerCase();
-      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return aviso('E-mail inválido', true);
+      if (!guardarApi()) return;
+      const email = lerEmail(); if (!email) return;
       $('lgBtn').disabled = true; aviso('Enviando…');
       try {
         const r = await post({ acao: 'codigo', email: email });
         if (!r.ok) throw new Error(r.erro);
         LS.set('oc_email', email);
-        $('lgBtn').style.display = 'none'; $('lgEmail').disabled = true; $('lgCod').style.display = 'block';
+        $('lgBtn').style.display = 'none'; $('lgTroca').style.display = 'none'; $('lgEmail').disabled = true; $('lgCod').style.display = 'block';
         aviso('Se o e-mail estiver cadastrado, o código chegou (veja também o spam).');
         $('lgCodigo').focus();
       } catch (e) { aviso(e.message, true); }
@@ -107,18 +148,12 @@
       try {
         const r = await post({ acao: 'entrar', email: LS.get('oc_email'), codigo: cod });
         if (!r.ok) throw new Error(r.erro);
-        LS.set('oc_token', r.r.token);
-        el.classList.remove('on'); logando = false;
-        window.__entrouComCodigo = true;
-        const lk = document.getElementById('lock'); if (lk) lk.classList.remove('on');
-        if (window.LOCK) window.LOCK.aberta = false;
-        const pend = fila.splice(0);
-        if (pend.length) pend.forEach(p => chamar.apply(null, p)); else if (window.iniciar) window.iniciar();
+        concluir(r.r, true);
       } catch (e) { aviso(e.message, true); $('lgEntrar').disabled = false; }
     };
     $('lgEntrar').onclick = entrar;
     $('lgCodigo').oninput = () => { if ($('lgCodigo').value.replace(/\D/g, '').length === 6) entrar(); };
-    $('lgVoltar').onclick = () => { logando = false; mostrarLogin(); };
+    $('lgVoltar').onclick = () => { logando = false; mostrarLogin('', 'codigo'); };
     $('lgEmail').onkeydown = e => { if (e.key === 'Enter') $('lgBtn').click(); };
   }
 
@@ -161,7 +196,7 @@
   window.PWA = {
     sair() {
       if (DEMO) { location.href = location.pathname; return; } const t = LS.get('oc_token'); if (t) post({ acao: 'apiSair', token: t }).catch(() => { }); LS.del('oc_token'); LS.del('oc_bio'); location.reload(); },
-    entrarDeNovo() { LS.del('oc_token'); logando = false; mostrarLogin('Entre com o código para desbloquear'); },
+    entrarDeNovo() { LS.del('oc_token'); logando = false; mostrarLogin('Entre com o código para desbloquear', 'codigo'); },
     async atualizar() {
       const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration();
       if (reg) { await reg.update(); if (reg.waiting) { reg.waiting.postMessage('ativar'); return 'nova'; } if (reg.installing) return 'nova'; }

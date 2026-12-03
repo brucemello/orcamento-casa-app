@@ -288,7 +288,7 @@ nav .fab svg{width:28px;height:28px}
 <div class="sync" id="sync">Salvando…</div>
 
 <script src="config.js"></script>
-<script>window.VERSAO_WEB = '042ce8b · 03/12 18:08';</script>
+<script>window.VERSAO_WEB = '8f2ee5b · 03/12 18:17';</script>
 <script src="api.js"></script>
 <script>
 /* ======================================================================= ícones */
@@ -390,7 +390,7 @@ function render() {
   $('#nome').textContent = d.eu.nome;
   $('#avatar').textContent = (d.eu.nome || '?').charAt(0).toUpperCase();
   $('#avatar').style.cssText = bgFoto(d.eu.nome);
-  if (!window.MODO_DEMO) try { localStorage.setItem('oc_pin', d.pin ? '1' : '0'); if (fotoDe(d.eu.nome)) localStorage.setItem('oc_foto', fotoDe(d.eu.nome)); } catch (e) { }
+  if (!window.MODO_DEMO) try { localStorage.setItem('oc_temsenha', d.temSenha ? '1' : '0'); localStorage.setItem('oc_pin', d.pin ? '1' : '0'); if (fotoDe(d.eu.nome)) localStorage.setItem('oc_foto', fotoDe(d.eu.nome)); } catch (e) { }
   $('#today').style.visibility = d.chave === d.mesAtual ? 'hidden' : 'visible';
   const ano = c => c.slice(0, 4) !== d.mesAtual.slice(0, 4) ? ' ' + c.slice(2, 4) : '';
   $('#months').innerHTML = [-1, 0, 1].map(n => {
@@ -625,6 +625,7 @@ function vMais() {
     (window.BIO ? (BIO.temLocal() && d.temBio
       ? '<div class="row" data-biooff="1"><span style="font-size:20px">🙂</span><div class="nm"><div>Face ID ativado</div><small>Toque para desativar neste aparelho</small></div></div>'
       : '<div class="row" data-bioon="1"><span style="font-size:20px">🙂</span><div class="nm"><div>Desbloquear com Face ID</div><small>Pede o rosto sempre ao abrir o app</small></div></div>') : '') +
+    (window.PWA ? '<div class="row" data-senha="1">' + ic('eye') + '<div class="nm"><div>' + (d.temSenha ? 'Trocar senha de login' : 'Criar senha de login') + '</div><small>' + (d.temSenha ? 'Entrar com e-mail e senha (o código continua valendo)' : 'Para entrar sem esperar o código por e-mail') + '</small></div></div>' : '') +
     '<div class="row" data-pinset="1">' + ic('eyeoff') + '<div class="nm"><div>' + (d.temPin ? 'Trocar PIN do app' : 'Criar PIN do app') + '</div><small>' + (d.temPin ? 'Pedido sempre ao abrir e ao voltar para o app' : '4 a 6 números' + (window.BIO ? ' — serve de reserva para o Face ID' : '')) + '</small></div></div>' +
     (d.temPin ? '<div class="row" data-pinoff="1">' + ic('check') + '<div class="nm"><div>Remover PIN</div><small>O app volta a abrir direto</small></div></div>' +
       '' : '') + (d.pin ? '<div class="row" data-pinlock="1">' + ic('eyeoff') + '<div class="nm"><div>Bloquear agora</div></div></div>' : '') +
@@ -786,6 +787,10 @@ function atalhoHtml(chave) {
   const campo = (rot, val, copia) => '<div class="f"><label>' + rot + '</label><div style="display:flex;gap:8px"><input readonly value="' + esc(val) + '" style="font-size:13px">' +
     (copia ? '<button class="chip" data-copiar="' + esc(val) + '">Copiar</button>' : '') + '</div></div>';
   let h = '<h3>Apple Pay → Orçamento<button data-close="1">×</button></h3>';
+  const ds = (S.d && S.d.disparos) || [];
+  h += '<div class="f"><label>Últimos disparos recebidos</label>' + (ds.length
+    ? '<div class="card list">' + ds.map(x => '<div class="row" style="cursor:default"><div class="nm"><div style="font-size:14px">' + esc(x.r) + '</div><small>' + esc(x.em + (x.loja ? ' · ' + x.loja : '') + (x.valor ? ' · ' + x.valor : '')) + '</small></div></div>').join('') + '</div>'
+    : '<div class="note" style="margin:0">Nenhum disparo chegou ainda. Quando a automação rodar (mesmo com erro), aparece aqui com hora e resultado.</div>') + '</div>';
   h += '<div class="note">Cada vez que você pagar <b>aproximando o iPhone ou o relógio</b> com um cartão da Carteira, o iPhone manda valor, loja e cartão para o app, que lança como <b>despesa paga</b> (categoria pela loja). Monte uma vez no app <b>Atalhos</b>:</div>';
   if (chave) h += campo('1. Endereço (URL)', url, true) + campo('2. Sua chave do atalho (aparece só agora)', chave, true);
   else h += '<div class="note">A chave já foi gerada e só aparece uma vez. Se precisar montar o atalho de novo, gere outra (a antiga para de funcionar).</div>';
@@ -805,6 +810,17 @@ function atalhoHtml(chave) {
   h += '<button class="btn" data-atalho="novo">' + (chave ? 'Gerar outra chave' : 'Gerar nova chave') + '</button>';
   if (!chave) h += '<button class="btn ghost" data-atalho="off" style="margin-top:10px">Desligar lançamento automático</button>';
   return h;
+}
+
+function formSenha() {
+  S.form = { k: 'senha', o: {} };
+  abrir('<h3>' + (S.d.temSenha ? 'Trocar senha' : 'Criar senha de login') + '<button data-close="1">×</button></h3>' +
+    '<div class="note">Com a senha você entra com <b>' + esc(S.d.eu.email) + '</b> + senha, sem esperar o código. O código por e-mail continua funcionando (serve se esquecer a senha). PIN/Face ID continuam pedindo ao abrir.</div>' +
+    '<input type="email" autocomplete="username" value="' + esc(S.d.eu.email) + '" hidden>' +
+    '<div class="f"><label>Nova senha (mín. 8 caracteres)</label><input id="fSenha1" type="password" autocomplete="new-password"></div>' +
+    '<div class="f"><label>Repita a senha</label><input id="fSenha2" type="password" autocomplete="new-password"></div>' +
+    '<button class="btn" data-salvarsenha="1">Salvar senha</button>' +
+    (S.d.temSenha ? '<button class="btn ghost" data-semsenha="1" style="margin-top:10px">Remover senha (só código por e-mail)</button>' : ''));
 }
 
 function conviteHtml(p) {
@@ -851,7 +867,7 @@ function marcar(id) {
 
 /* ======================================================================= eventos */
 document.addEventListener('click', e => {
-  const t = e.target.closest('button,[data-edit],[data-fixo],[data-cat],[data-cxedit],[data-pes],[data-catedit],[data-reload],[data-go],a[data-novo],a[data-novofixo],a[data-movcx],[data-pinset],[data-pinoff],[data-pinlock],[data-publicar],[data-recarregar],[data-bioon],[data-biooff],[data-sair],[data-atualizarweb],[data-atalho]');
+  const t = e.target.closest('button,[data-edit],[data-fixo],[data-cat],[data-cxedit],[data-pes],[data-catedit],[data-reload],[data-go],a[data-novo],a[data-novofixo],a[data-movcx],[data-pinset],[data-pinoff],[data-pinlock],[data-publicar],[data-recarregar],[data-bioon],[data-biooff],[data-sair],[data-atualizarweb],[data-atalho],[data-senha]');
   if (!t) return;
   const ds = t.dataset;
   if (ds.pay) { e.stopPropagation(); return marcar(ds.pay); }
@@ -879,6 +895,14 @@ document.addEventListener('click', e => {
     if (!confirm('Publicar a versão mais nova do código no link do app?')) return;
     return call('apiPublicar').then(r => { toast(r.msg); setTimeout(() => recarregarApp(r.url), 1200); });
   }
+  if (ds.senha) return formSenha();
+  if (ds.salvarsenha) {
+    const a = $('#fSenha1').value, b = $('#fSenha2').value;
+    if (a.length < 8) return toast('A senha precisa ter pelo menos 8 caracteres', true);
+    if (a !== b) return toast('As senhas não conferem', true);
+    return call('apiSenhaDefinir', a).then(() => { fechar(); toast('Senha salva ✓'); try { localStorage.setItem('oc_temsenha', '1'); } catch (e) { } carregar(S.chave); });
+  }
+  if (ds.semsenha) { if (!confirm('Remover a senha? Você passa a entrar só com o código por e-mail.')) return; return call('apiSenhaDefinir', '').then(() => { fechar(); toast('Senha removida'); carregar(S.chave); }); }
   if (ds.atalho === 'ver') return abrir(atalhoHtml(''));
   if (ds.atalho === 'novo') {
     if (S.d.temAtalho && !confirm('Gerar uma chave nova? O atalho atual para de funcionar até você trocar a chave nele.')) return;
