@@ -12,6 +12,18 @@
     del: k => { try { localStorage.removeItem(k); } catch (e) { } }
   };
   const apiUrl = () => LS.get('oc_api') || window.API_URL || '';
+  // modo demonstração (?demo): servidor simulado no aparelho, dados fictícios, nada vai para o servidor real
+  const DEMO = new URLSearchParams(location.search).has('demo');
+  window.MODO_DEMO = DEMO;
+  let demoPronto = null;
+  function demo() {
+    if (!demoPronto) demoPronto = new Promise((ok, ko) => {
+      const sc = document.createElement('script'); sc.src = 'demo.js';
+      sc.onload = () => ok(window.DEMO_BACKEND); sc.onerror = () => ko(new Error('Não consegui abrir a demonstração.'));
+      document.head.appendChild(sc);
+    });
+    return demoPronto;
+  }
   const fila = [];
   let logando = false;
 
@@ -22,6 +34,12 @@
   }
 
   function chamar(acao, args, ok, ko) {
+    if (DEMO) {
+      return demo().then(b => setTimeout(() => {
+        let r; try { r = b.chamar(acao, args); } catch (e) { return ko && ko(e); }
+        ok && ok(r);
+      }, 60), e => ko && ko(e));
+    }
     if (!apiUrl()) { fila.push([acao, args, ok, ko]); return mostrarLogin(); }
     const token = LS.get('oc_token');
     if (!token) { fila.push([acao, args, ok, ko]); return mostrarLogin(); }
@@ -61,6 +79,7 @@
       (apiUrl() ? '' : '<input id="lgApi" class="lgin" placeholder="Endereço do servidor (link /exec)" autocapitalize="off">') +
       '<input id="lgEmail" class="lgin" type="email" inputmode="email" autocomplete="email" autocapitalize="off" placeholder="seu@gmail.com" value="' + (LS.get('oc_email') || '') + '">' +
       '<button id="lgBtn" class="lgbtn">Receber código</button>' +
+      '<a class="lglink" href="?demo" style="display:block">Ver demonstração (dados fictícios)</a>' +
       '<div id="lgCod" style="display:none;width:100%;max-width:320px">' +
       '<input id="lgCodigo" class="lgin" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="Código de 6 números" style="letter-spacing:6px;text-align:center;font-size:22px">' +
       '<button id="lgEntrar" class="lgbtn">Entrar</button><button id="lgVoltar" class="lglink">Usar outro e-mail / reenviar</button></div>';
@@ -105,7 +124,7 @@
   const b64u = buf => btoa(String.fromCharCode.apply(null, new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   const deB64u = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), c => c.charCodeAt(0));
   const desafio = () => crypto.getRandomValues(new Uint8Array(32));
-  window.BIO = {
+  window.BIO = DEMO ? undefined : {
     async disponivel() {
       try { return !!(window.PublicKeyCredential && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()); }
       catch (e) { return false; }
@@ -138,7 +157,8 @@
 
   /* ------------------------------------------------------------- app instalado e atualizações */
   window.PWA = {
-    sair() { const t = LS.get('oc_token'); if (t) post({ acao: 'apiSair', token: t }).catch(() => { }); LS.del('oc_token'); LS.del('oc_bio'); location.reload(); },
+    sair() {
+      if (DEMO) { location.href = location.pathname; return; } const t = LS.get('oc_token'); if (t) post({ acao: 'apiSair', token: t }).catch(() => { }); LS.del('oc_token'); LS.del('oc_bio'); location.reload(); },
     entrarDeNovo() { LS.del('oc_token'); logando = false; mostrarLogin('Entre com o código para desbloquear'); },
     async atualizar() {
       const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration();
@@ -148,6 +168,12 @@
     versao: window.VERSAO_WEB || 'dev',
     instalado: () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true
   };
+  if (DEMO) document.addEventListener('DOMContentLoaded', () => {
+    const b = document.createElement('a');
+    b.className = 'demobar'; b.href = location.pathname;
+    b.innerHTML = '🎭 Demonstração · dados fictícios · <u>sair</u>';
+    document.body.appendChild(b);
+  });
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     let recarregou = false;
     navigator.serviceWorker.addEventListener('controllerchange', () => { if (!recarregou) { recarregou = true; location.reload(); } });

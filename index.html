@@ -230,6 +230,7 @@ nav .fab svg{width:28px;height:28px}
 .lgbtn:disabled{opacity:.6}
 .lglink{border:0;background:none;color:#fff;font:inherit;font-weight:600;opacity:.85;margin-top:14px;text-decoration:underline}
 .biobtn{border:0;border-radius:999px;padding:12px 22px;font:inherit;font-weight:800;background:#fff;color:var(--g1);margin-bottom:22px;display:flex;align-items:center;gap:8px}
+.demobar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom));z-index:21;background:#101814;color:#fff;font-size:12px;font-weight:700;padding:7px 14px;border-radius:999px;text-decoration:none;opacity:.92;white-space:nowrap}
 .upd{position:fixed;left:50%;transform:translateX(-50%);top:calc(10px + env(safe-area-inset-top));z-index:60;border:0;border-radius:999px;padding:10px 16px;background:#101814;color:#fff;font:inherit;font-weight:700;font-size:14px;box-shadow:0 6px 20px rgba(0,0,0,.25)}
 .toast{position:fixed;left:50%;bottom:calc(100px + env(safe-area-inset-bottom));transform:translate(-50%,20px);background:#101814;color:#fff;padding:11px 16px;border-radius:14px;font-size:14px;font-weight:600;opacity:0;transition:.25s;z-index:40;max-width:90vw;text-align:center;pointer-events:none}
 .toast.on{opacity:1;transform:translate(-50%,0)} .toast.err{background:var(--desp)}
@@ -287,7 +288,7 @@ nav .fab svg{width:28px;height:28px}
 <div class="sync" id="sync">Salvando…</div>
 
 <script src="config.js"></script>
-<script>window.VERSAO_WEB = 'ee06c35 · 03/12 15:15';</script>
+<script>window.VERSAO_WEB = 'ff64a9c · 03/12 15:23';</script>
 <script src="api.js"></script>
 <script>
 /* ======================================================================= ícones */
@@ -371,13 +372,13 @@ function call(fn, ...args) {
 
 function aplicar(d) {
   S.d = d; S.chave = d.chave;
-  try { const j = JSON.stringify(d); localStorage.setItem('oc_cache_' + d.chave, j); if (d.chave === d.mesAtual) localStorage.setItem('oc_cache_atual', j); } catch (e) { }
+  if (!window.MODO_DEMO) try { const j = JSON.stringify(d); localStorage.setItem('oc_cache_' + d.chave, j); if (d.chave === d.mesAtual) localStorage.setItem('oc_cache_atual', j); } catch (e) { }
   render();
 }
 
 /** Mostra na hora o que estava em cache (se houver) e busca a versão atual na planilha. */
 function carregar(chave) {
-  try { const c = localStorage.getItem('oc_cache_' + (chave || 'atual')); if (c) { S.d = JSON.parse(c); S.chave = S.d.chave; render(); } } catch (e) { }
+  if (!window.MODO_DEMO) try { const c = localStorage.getItem('oc_cache_' + (chave || 'atual')); if (c) { S.d = JSON.parse(c); S.chave = S.d.chave; render(); } } catch (e) { }
   return call('apiDados', chave || '').then(aplicar);
 }
 
@@ -389,7 +390,7 @@ function render() {
   $('#nome').textContent = d.eu.nome;
   $('#avatar').textContent = (d.eu.nome || '?').charAt(0).toUpperCase();
   $('#avatar').style.cssText = bgFoto(d.eu.nome);
-  try { localStorage.setItem('oc_pin', d.pin ? '1' : '0'); if (fotoDe(d.eu.nome)) localStorage.setItem('oc_foto', fotoDe(d.eu.nome)); } catch (e) { }
+  if (!window.MODO_DEMO) try { localStorage.setItem('oc_pin', d.pin ? '1' : '0'); if (fotoDe(d.eu.nome)) localStorage.setItem('oc_foto', fotoDe(d.eu.nome)); } catch (e) { }
   $('#today').style.visibility = d.chave === d.mesAtual ? 'hidden' : 'visible';
   const ano = c => c.slice(0, 4) !== d.mesAtual.slice(0, 4) ? ' ' + c.slice(2, 4) : '';
   $('#months').innerHTML = [-1, 0, 1].map(n => {
@@ -607,7 +608,7 @@ function vMais() {
   let h = '<section class="sec"><h2>Caixinhas <a data-novo="cx">+ nova</a></h2><div class="card list">' + (d.caixinhas.map(c =>
     '<div class="row" data-cxedit="' + esc(c.nome) + '"><div class="cic" style="background:#f1eafe">' + esc(c.icone) + '</div><div class="nm"><div>' + esc(c.nome) + '</div><small class="num">' + (c.meta ? c.pct + '% da meta de <span class="money">' + brl(c.meta) + '</span>' : 'sem meta') + '</small>' +
     (c.meta ? '<div class="prog"><i style="width:' + c.pct + '%;background:var(--cx)"></i></div>' : '') + '</div><div class="v cx num money">' + brl(c.saldo) + '</div></div>').join('') || '<div class="empty">Nenhuma caixinha.</div>') + '</div></section>';
-  h += '<section class="sec"><h2>Pessoas <a data-novo="pes">+ adicionar</a></h2>' + (d.solo ? '<div class="note">Modo só você: o app mostra apenas as suas receitas e despesas. Quando quiser incluir a Taís, coloque o e-mail dela aqui.</div>' : '') + '<div class="card list">' + d.pessoas.map(p =>
+  h += '<section class="sec"><h2>Pessoas <a data-novo="pes">+ adicionar</a></h2>' + (d.solo ? '<div class="note">Modo só você: o app mostra apenas as suas receitas e despesas. Quando quiser incluir outra pessoa, coloque o e-mail dela aqui.</div>' : '') + '<div class="card list">' + d.pessoas.map(p =>
     '<div class="row" data-pes="' + esc(p.nome) + '"><div class="avatar" style="background:' + p.cor + ';color:#fff;' + bgFoto(p.nome) + '">' + esc(p.nome.charAt(0)) + '</div><div class="nm"><div>' + esc(p.nome) + (p.email.indexOf(d.eu.email) >= 0 ? ' <small style="display:inline;color:var(--muted)">(você)</small>' : '') + '</div><small>' + esc(p.email || 'sem e-mail — toque para convidar') + '</small></div>' + ic('chev').replace('<svg', '<svg style="width:18px;height:18px;color:var(--muted)"') + '</div>').join('') + '</div></section>';
   h += '<section class="sec"><h2>Categorias <a data-novo="cat">+ nova</a></h2><div class="card list">' + d.categorias.map(c =>
     '<div class="row" data-catedit="' + esc(c.nome) + '"><div class="cic" style="background:' + c.cor + '22">' + esc(c.icone) + '</div><div class="nm"><div>' + esc(c.nome) + '</div><small>' + c.tipo + (c.limite ? ' · limite <span class="money">' + brl(c.limite) + '</span>' : '') + '</small></div><span style="width:12px;height:12px;border-radius:50%;background:' + c.cor + '"></span></div>').join('') + '</div></section>';
