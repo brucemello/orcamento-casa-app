@@ -297,7 +297,8 @@ function lerBase_() {
     l.tipo = tipoNorm_(l.tipo);
     l.valor = num_(l.valor);
     l.status = statusNorm_(l.status);
-    ['id', 'desc', 'cat', 'quem', 'pag', 'cx', 'fixo', 'parcela', 'obs'].forEach(k => { l[k] = String(l[k] == null ? '' : l[k]).trim(); });
+    ['id', 'desc', 'cat', 'quem', 'pag', 'cx', 'fixo', 'parcela', 'obs', 'por'].forEach(k => { l[k] = String(l[k] == null ? '' : l[k]).trim(); });
+    l.em = paraData_(l.em) || (l.em && typeof l.em.getTime === 'function' ? l.em : null);
     return l;
   }).filter(l => l.chave);
   const fixos = ler('fixos').filter(f => f.id && f.desc).map(f => {
@@ -324,6 +325,20 @@ function lerBase_() {
     return p;
   });
   return { lanc: lanc, fixos: fixos, cat: cat, cx: cx, pes: pes };
+}
+
+/* ------------------------------------------------------------------ grupos de lançamento */
+// conta   = contas do mês (fixos, faturas de cartão, histórico importado)
+// cartao  = compras no cartão (Apple Pay, notificação do banco, ou pagamento com nome de cartão)
+// avulso  = outros gastos (Pix, dinheiro…)   ·   receita   ·   caixinha
+const RE_CARTAO = /cart[aã]o|cr[eé]dito|visa|master|\belo\b|amex|nubank|ita[uú]|btg|uniclass|\binter\b|\bc6\b|santander|bradesco|final \d{4}|apple pay|carteira/i;
+
+function grupoLanc_(l) {
+  if (l.tipo === TIPO.rec) return 'receita';
+  if (l.tipo === TIPO.guardar || l.tipo === TIPO.resgatar) return 'caixinha';
+  if (l.fixo || l.cat === 'Cartão de crédito' || norm_(l.por) === 'importacao') return 'conta';
+  if (RE_CARTAO.test(String(l.pag || ''))) return 'cartao';
+  return 'avulso';
 }
 
 /* ------------------------------------------------------------------ cálculos (puros) */
@@ -517,6 +532,7 @@ function marcarLanc_(id, pago, quem, origem) {
     const st = pago ? STATUS.pago : STATUS.pendente;
     const sh = aba_(ABA.lanc);
     sh.getRange(l.row, 9).setValue(st);
+    if (!l.fixo && norm_(l.por) === 'importacao') sh.getRange(l.row, 11).setValue('IMP'); // continua "conta do mês" depois de marcar
     sh.getRange(l.row, 14, 1, 2).setValues([[quem, new Date()]]);
     log_(quem, origem, 'status', 'Lançamentos', id, l.desc, st);
     return l;
@@ -833,16 +849,25 @@ function pessoaDe_(base, email) {
   return base.pes.filter(p => p.emails.indexOf(email) >= 0)[0] || null;
 }
 
-function lancOut_(l) {
+function lancOut_(l, nomes) {
   return {
     id: l.id, data: isoDe_(l.data), dia: l.data.getDate(), tipo: l.tipo, desc: l.desc, cat: l.cat, valor: l.valor,
-    quem: l.quem, pag: l.pag, status: l.status, cx: l.cx, fixo: l.fixo, parcela: l.parcela, obs: l.obs
+    quem: l.quem, pag: l.pag, status: l.status, cx: l.cx, fixo: l.fixo === 'IMP' ? '' : l.fixo, parcela: l.parcela, obs: l.obs,
+    grupo: grupoLanc_(l), por: (nomes && nomes[String(l.por).toLowerCase()]) || ''
   };
+}
+
+/** e-mail -> nome da pessoa (para "pago por Pedro") */
+function nomesPorEmail_(base) {
+  const m = {};
+  base.pes.forEach(p => p.emails.forEach(e => { m[e] = p.nome; }));
+  return m;
 }
 
 /* ------------------------------------------------------------------ preferências (por usuário, valem em todos os aparelhos) */
 
-const PREFS_PADRAO = { passado: false, quem: '', quemPadrao: '' };
+const PREFS_PADRAO = { passado: false, quem: '', quemPadrao: '', comCartoes: true, avisar: false, tema: 'indigo' };
+const PREFS_BOOL = ['passado', 'comCartoes', 'avisar'];
 
 function prefs_() {
   try { return Object.assign({}, PREFS_PADRAO, JSON.parse(propsUsuario_().getProperty('PREFS') || '{}')); }
@@ -853,7 +878,7 @@ function prefs_() {
 function apiPrefs(p, chave) {
   const email = exigirApp_();
   const atual = prefs_();
-  Object.keys(PREFS_PADRAO).forEach(k => { if (p && k in p) atual[k] = k === 'passado' ? !!p[k] : String(p[k] || ''); });
+  Object.keys(PREFS_PADRAO).forEach(k => { if (p && k in p) atual[k] = PREFS_BOOL.indexOf(k) >= 0 ? !!p[k] : String(p[k] || '').slice(0, 40); });
   propsUsuario_().setProperty('PREFS', JSON.stringify(atual));
   return dadosMes_(chaveValida_(chave, atual), email);
 }
@@ -895,20 +920,35 @@ function dadosMes_(chave, email) {
   const pags = {};
   todos.forEach(l => { if (l.pag) pags[l.pag] = (pags[l.pag] || 0) + 1; });
   const ini = new Date(hojeD.getFullYear(), hojeD.getMonth(), hojeD.getDate());
+  const nomes = nomesPorEmail_(base);
+  // sem cartões: compras no cartão saem dos totais (a fatura já é uma conta do mês)
+  const baseRes = p.comCartoes ? base : Object.assign({}, base, { lanc: base.lanc.filter(l => grupoLanc_(l) !== 'cartao') });
+  const doMes = base.lanc.filter(l => l.chave === chave);
+  const somaG = g => r2_(doMes.filter(l => grupoLanc_(l) === g).reduce((a, l) => a + l.valor, 0));
+  const resumo = resumoMes_(baseRes, chave);
+  resumo.grupos = { conta: somaG('conta'), cartao: somaG('cartao'), avulso: somaG('avulso'), receita: somaG('receita'), caixinha: somaG('caixinha') };
+  resumo.cartoes = resumo.grupos.cartao;
+  // atividade de outras pessoas nos últimos 14 dias (ex.: "Pedro pagou a luz")
+  const limite = Date.now() - 14 * 864e5;
+  const atividade = todos.filter(l => l.em && l.em.getTime() > limite && /@/.test(l.por) && l.por.toLowerCase() !== email && nomes[l.por.toLowerCase()])
+    .sort((a, b) => b.em - a.em).slice(0, 8)
+    .map(l => ({ nome: nomes[l.por.toLowerCase()], desc: l.desc, valor: l.valor, tipo: l.tipo, status: l.status, quando: Utilities.formatDate(l.em, tz_(), 'dd/MM HH:mm'), id: l.id }));
   return {
     eu: { email: email, nome: solo || (eu ? eu.nome : email.split('@')[0]) },
     solo: solo,
     prefs: p,
     chave: chave, mesAtual: hoje, hoje: isoDe_(hojeD),
     primeiroMes: meses[0] || chave,
-    lancamentos: base.lanc.filter(l => l.chave === chave)
-      .sort((a, b) => b.data - a.data || (a.tipo === TIPO.rec ? -1 : 1)).map(lancOut_),
+    lancamentos: doMes.slice()
+      .sort((a, b) => b.data - a.data || (a.tipo === TIPO.rec ? -1 : 1)).map(l => lancOut_(l, nomes)),
     // próximos: pendentes atrasados do mês atual + tudo de hoje até o fim do mês que vem
     proximos: base.lanc.filter(l => (l.chave === hoje || l.chave === prox) &&
-      (l.data >= ini || l.status === 'pendente')).sort((a, b) => a.data - b.data).map(lancOut_),
-    resumo: resumoMes_(base, chave),
-    resumoProx: resumoMes_(base, prox),
-    serie: serie_(base, p.passado ? chave : (chave < prox ? prox : chave), p.passado ? 12 : 2),
+      (l.data >= ini || l.status === 'pendente')).sort((a, b) => a.data - b.data).map(l => lancOut_(l, nomes)),
+    resumo: resumo,
+    resumoProx: resumoMes_(baseRes, prox),
+    atividade: atividade,
+    acertos: resumoAcertos_(eu ? eu.nome : (solo || '')),
+    serie: serie_(baseRes, p.passado ? chave : (chave < prox ? prox : chave), p.passado ? 12 : 2),
     caixinhas: caixinhas_(base),
     categorias: base.cat.map(c => ({ nome: c.nome, tipo: c.tipo, icone: c.icone, cor: c.cor, limite: c.limite })),
     pessoas: base.pes.map(x => ({ nome: x.nome, email: x.email, tel: x.tel, cor: x.cor, foto: x.foto })),
@@ -934,11 +974,29 @@ function urlDoApp_() {
   try { return ScriptApp.getService().getUrl() || ''; } catch (e) { return ''; }
 }
 
+/** Avisa por e-mail as outras pessoas que ligaram "Avisar quando alguém pagar". */
+function avisarPagamento_(l, email) {
+  try {
+    const base = lerBase_(), nomes = nomesPorEmail_(base), quem = nomes[email] || email;
+    const sp = PropertiesService.getScriptProperties();
+    base.pes.forEach(p => {
+      if (p.emails.indexOf(email) >= 0) return;
+      const alvo = p.emails.filter(e => { try { return JSON.parse(sp.getProperty('U:' + e + ':PREFS') || '{}').avisar === true; } catch (x) { return false; } })[0];
+      if (!alvo) return;
+      const verbo = l.tipo === TIPO.rec ? 'marcou como recebido' : 'pagou';
+      MailApp.sendEmail({ to: alvo, name: 'Orçamento Casa', subject: '✅ ' + quem + ' ' + verbo + ': ' + l.desc + ' ' + brl_(l.valor),
+        htmlBody: '<div style="font-family:system-ui,sans-serif;padding:16px"><b>' + quem + '</b> ' + verbo + ' <b>' + l.desc + '</b> (' + brl_(l.valor) + '), vencimento dia ' + l.data.getDate() + '.<br><br>' +
+          '<a href="' + (cfg_('URL_PWA') || URL_PWA_PADRAO) + '">Abrir o Orçamento Casa</a></div>' });
+    });
+  } catch (e) { console.warn('aviso: ' + e); }
+}
+
 /* ------------------------------------------------------------------ escrita */
 
 function apiMarcar(id, pago, chave) {
   const email = exigirApp_();
-  marcarLanc_(id, !!pago, email, 'app');
+  const l = marcarLanc_(id, !!pago, email, 'app');
+  if (pago) avisarPagamento_(l, email);
   return dadosMes_(chaveValida_(chave, prefs_()), email);
 }
 
@@ -1064,7 +1122,7 @@ function rotear_(req) {
     apiPinStatus: apiPinStatus, apiPinEntrar: apiPinEntrar, apiPinDefinir: apiPinDefinir, apiPinBloquear: apiPinBloquear,
     apiBioRegistrar: apiBioRegistrar, apiBioEntrar: apiBioEntrar, apiBioRemover: apiBioRemover,
     apiPublicar: apiPublicar, apiSair: apiSair, apiAtalhoChave: apiAtalhoChave, apiAtalhoRemover: apiAtalhoRemover,
-    apiSenhaDefinir: apiSenhaDefinir
+    apiSenhaDefinir: apiSenhaDefinir, apiAcerto: apiAcerto
   };
   const fn = ACOES_[req.acao];
   if (!fn) throw new Error('Ação inválida');
@@ -1542,6 +1600,83 @@ function publicar_() {
     deploymentConfig: { scriptId: id, versionNumber: v.versionNumber, manifestFileName: 'appsscript', description: 'v' + v.versionNumber + ' · ' + versaoApp_() }
   }));
   return 'Versão ' + v.versionNumber + ' publicada (' + versaoApp_() + ')';
+}
+
+// ---- src/app/Acertos.js
+/**
+ * Acertos.js — o que um deve ao outro (ex.: "devo à Pedro a metade do mercado").
+ * Aba "Acertos" (criada sozinha): ID | Data | De | Para | Descrição | Valor | Status | Atualizado por | Atualizado em
+ * Não entra no orçamento do mês: é só o controle entre as pessoas.
+ */
+const ABA_ACERTOS = 'Acertos';
+const COLS_ACERTOS = ['ID', 'Data', 'De', 'Para', 'Descrição', 'Valor', 'Status', 'Atualizado por', 'Atualizado em'];
+
+function abaAcertos_() {
+  const ss = ss_();
+  let sh = ss.getSheetByName(ABA_ACERTOS);
+  if (!sh) {
+    sh = ss.insertSheet(ABA_ACERTOS);
+    sh.getRange(1, 1, 1, COLS_ACERTOS.length).setValues([COLS_ACERTOS]).setFontWeight('bold').setBackground('#312e81').setFontColor('#ffffff');
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+
+function lerAcertos_() {
+  return linhas_(abaAcertos_(), COLS_ACERTOS.length).map((r, i) => ({
+    row: i + 2, id: String(r[0]), data: paraData_(r[1]), de: String(r[2]), para: String(r[3]), desc: String(r[4]),
+    valor: num_(r[5]), pago: statusNorm_(r[6]) === 'pago', por: String(r[7]), em: paraData_(r[8])
+  })).filter(a => a.id && a.valor);
+}
+
+/** Saldo entre eu e cada outra pessoa: positivo = eu devo a ela. */
+function resumoAcertos_(eu) {
+  const ls = lerAcertos_(), pend = ls.filter(a => !a.pago && (norm_(a.de) === norm_(eu) || norm_(a.para) === norm_(eu)));
+  const saldo = {};
+  pend.forEach(a => {
+    const outro = norm_(a.de) === norm_(eu) ? a.para : a.de, sinal = norm_(a.de) === norm_(eu) ? 1 : -1;
+    saldo[outro] = r2_((saldo[outro] || 0) + sinal * a.valor);
+  });
+  const recentes = ls.filter(a => norm_(a.de) === norm_(eu) || norm_(a.para) === norm_(eu))
+    .sort((a, b) => (a.pago - b.pago) || (b.data - a.data)).slice(0, 40)
+    .map(a => ({ id: a.id, data: isoDe_(a.data), de: a.de, para: a.para, desc: a.desc, valor: a.valor, pago: a.pago }));
+  return { saldo: Object.keys(saldo).map(k => ({ pessoa: k, valor: saldo[k] })).filter(x => x.valor), itens: recentes };
+}
+
+/** o: {id?, de, para, desc, valor, data?, pago?} */
+function salvarAcerto_(o, email) {
+  return comLock_(() => {
+    const valor = Math.abs(num_(o.valor));
+    if (!valor) throw new Error('Informe o valor.');
+    if (!o.de || !o.para || norm_(o.de) === norm_(o.para)) throw new Error('Escolha quem deve para quem.');
+    const sh = abaAcertos_(), id = o.id || novoId_('A');
+    const linha = [id, paraData_(o.data) || new Date(), o.de, o.para, String(o.desc || '').trim() || 'Acerto', valor, o.pago ? STATUS.pago : STATUS.pendente, email, new Date()];
+    const atual = lerAcertos_().filter(a => a.id === id)[0];
+    if (atual) sh.getRange(atual.row, 1, 1, linha.length).setValues([linha]);
+    else sh.getRange(sh.getLastRow() + 1, 1, 1, linha.length).setValues([linha]);
+    log_(email, 'app', atual ? 'editado' : 'criado', ABA_ACERTOS, id, linha[4], o.de + ' → ' + o.para + ' ' + brl_(valor));
+    return id;
+  });
+}
+
+function apiAcerto(acao, o, chave) {
+  const email = exigirApp_();
+  o = o || {};
+  if (acao === 'salvar') salvarAcerto_(o, email);
+  else if (acao === 'pago' || acao === 'reabrir') {
+    comLock_(() => {
+      const a = lerAcertos_().filter(x => x.id === o.id)[0];
+      if (!a) throw new Error('Acerto não encontrado.');
+      abaAcertos_().getRange(a.row, 7, 1, 3).setValues([[acao === 'pago' ? STATUS.pago : STATUS.pendente, email, new Date()]]);
+      log_(email, 'app', acao, ABA_ACERTOS, a.id, a.desc, brl_(a.valor));
+    });
+  } else if (acao === 'excluir') {
+    comLock_(() => {
+      const a = lerAcertos_().filter(x => x.id === o.id)[0];
+      if (a) abaAcertos_().deleteRow(a.row);
+    });
+  } else throw new Error('Ação inválida.');
+  return dadosMes_(chaveValida_(chave, prefs_()), email);
 }
 
 /* demo-seed.js — dados fictícios do modo demonstração (casal Ana e Pedro), relativos ao mês atual. */
