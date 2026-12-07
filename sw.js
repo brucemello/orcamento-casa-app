@@ -1,5 +1,5 @@
 /* sw.js — guarda as telas no aparelho (abre rápido e como app) e troca de versão quando o usuário aceitar. */
-const VERSAO = '6767394·07/1207:57';
+const VERSAO = '5e35c2d·07/1207:58';
 const CACHE = 'oc-' + VERSAO;
 const ARQUIVOS = ['./', 'index.html', 'api.js', 'config.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'demo.js'];
 

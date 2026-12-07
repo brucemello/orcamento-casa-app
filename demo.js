@@ -958,6 +958,7 @@ function dadosMes_(chave, email) {
     acertos: resumoAcertos_(eu ? eu.nome : (solo || '')),
     contas: resumoContas_({ lanc: todos }),
     alertas: alertas_(baseRes),
+    relatorio: relatorio_(base, chave < hoje ? chave : hoje, 12),
     serie: serie_(baseRes, p.passado ? chave : (chave < prox ? prox : chave), p.passado ? 12 : 2),
     caixinhas: caixinhas_(base),
     categorias: base.cat.map(c => ({ nome: c.nome, tipo: c.tipo, icone: c.icone, cor: c.cor, limite: c.limite })),
@@ -1969,6 +1970,47 @@ function apiImportar(itens, op, chave) {
   const d = dadosMes_(chaveValida_(chave, prefs_()), email);
   d.importados = novos.length;
   return d;
+}
+
+// ---- src/app/Relatorios.js
+/**
+ * Relatorios.js — evolução do patrimônio e comparação de categorias mês a mês.
+ * Patrimônio = saldo inicial das contas (não cartão) + saldo inicial das caixinhas
+ *            + receitas pagas − despesas pagas acumuladas até o fim de cada mês.
+ * Compras no cartão ficam fora quando existe fatura lançada (senão contariam duas vezes).
+ */
+function relatorio_(base, mesRef, n) {
+  n = n || 12;
+  const meses = [];
+  for (let k = mesRef, i = 0; i < n; i++, k = mesAnterior_(k)) meses.unshift(k);
+  const temFatura = base.lanc.some(l => /^FAT:/.test(String(l.fixo || '')) || l.cat === 'Cartão de crédito');
+  const ls = base.lanc.filter(l => !(temFatura && grupoLanc_(l) === 'cartao'));
+  let inicial = 0;
+  try { inicial += (CONTAS_CACHE_ || []).filter(c => c.tipo !== 'Cartão de crédito').reduce((a, c) => a + num_(c.inicial), 0); } catch (e) { }
+  inicial += base.cx.reduce((a, c) => a + num_(c.inicial), 0);
+  const delta = l => l.status !== 'pago' ? 0 : l.tipo === TIPO.rec ? l.valor : l.tipo === TIPO.desp ? -l.valor : 0;
+  let acum = inicial + ls.filter(l => l.chave < meses[0]).reduce((a, l) => a + delta(l), 0);
+  const patrimonio = meses.map(k => {
+    const doMes = ls.filter(l => l.chave === k);
+    acum += doMes.reduce((a, l) => a + delta(l), 0);
+    return { chave: k, valor: r2_(acum), receitas: r2_(soma_(doMes.filter(l => l.tipo === TIPO.rec))), despesas: r2_(soma_(doMes.filter(l => l.tipo === TIPO.desp))) };
+  });
+  // categorias: últimos 6 meses
+  const m6 = meses.slice(-6), info = {};
+  base.cat.forEach(c => { info[c.nome] = c; });
+  const porCat = {};
+  base.lanc.filter(l => l.tipo === TIPO.desp && m6.indexOf(l.chave) >= 0).forEach(l => {
+    const c = l.cat || 'Outros';
+    porCat[c] = porCat[c] || m6.map(() => 0);
+    porCat[c][m6.indexOf(l.chave)] += l.valor;
+  });
+  const categorias = Object.keys(porCat).map(nome => {
+    const v = porCat[nome].map(r2_), atual = v[v.length - 1], ant = v.slice(-4, -1);
+    const media = r2_(ant.reduce((a, x) => a + x, 0) / (ant.length || 1));
+    return { nome: nome, icone: (info[nome] || {}).icone || '•', cor: (info[nome] || {}).cor || '#64748b', valores: v, atual: atual, media: media,
+      variacao: media ? Math.round((atual - media) / media * 100) : null };
+  }).sort((a, b) => b.atual - a.atual || b.media - a.media);
+  return { meses: meses, patrimonio: patrimonio, inicial: r2_(inicial), meses6: m6, categorias: categorias };
 }
 
 /* demo-seed.js — dados fictícios do modo demonstração (casal Ana e Pedro), relativos ao mês atual. */

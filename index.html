@@ -323,7 +323,7 @@ nav .fab svg{width:28px;height:28px}
 <div class="sync" id="sync">Salvando…</div>
 
 <script src="config.js"></script>
-<script>window.VERSAO_WEB = '6767394 · 07/12 07:57';</script>
+<script>window.VERSAO_WEB = '5e35c2d · 07/12 07:58';</script>
 <script src="api.js"></script>
 <script>
 /* ======================================================================= ícones */
@@ -742,6 +742,7 @@ function vPlano() {
     h += '<section class="sec"><h2>Quem paga o quê</h2><div class="who">' + r.porQuem.map(q => '<div class="card"><div class="n"><span class="dot" style="background:' + cor(q.nome) + '"></span>' + esc(q.nome) + '</div>' +
       '<small><span>Receitas</span><b class="num money" style="color:var(--rec)">' + brl(q.receitas) + '</b></small><small><span>Despesas</span><b class="num money" style="color:var(--desp)">' + brl(q.despesas) + '</b></small></div>').join('') + '</div></section>';
   }
+  h += relatoriosHtml();
   // fixos, separados por pessoa
   h += '<section class="sec"><h2>Salários e contas fixas</h2>';
   h += '<div class="note">Cadastre aqui o que se repete todo mês de cada um. Entra sozinho como pendente nos próximos meses.</div>';
@@ -762,6 +763,38 @@ function vPlano() {
     }).join('') + '</div>';
   });
   return h + '</section>';
+}
+
+const MES_CURTO = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+const mesCurto = k => MES_CURTO[+k.slice(5, 7) - 1];
+function relatoriosHtml() {
+  const r = S.d.relatorio; if (!r) return '';
+  let h = '';
+  // patrimônio: linha dos últimos 12 meses (corta meses vazios do começo)
+  let pts = r.patrimonio; const i0 = pts.findIndex(x => x.receitas || x.despesas); if (i0 > 0) pts = pts.slice(Math.max(0, i0 - 1));
+  if (pts.length >= 2) {
+    const W = 320, H = 110, vs = pts.map(x => x.valor), mn = Math.min(...vs), mx = Math.max(...vs), rg = (mx - mn) || 1;
+    const xy = pts.map((x, i) => [Math.round(i / (pts.length - 1) * (W - 16) + 8), Math.round(H - 14 - (x.valor - mn) / rg * (H - 30))]);
+    const ult = vs[vs.length - 1], dif = ult - vs[vs.length - 2], dif12 = ult - vs[0];
+    h += '<section class="sec"><h2>Evolução do patrimônio</h2><div class="card pad"><div style="display:flex;justify-content:space-between;align-items:baseline"><b class="num money" style="font-size:24px">' + brl(ult) + '</b>' +
+      '<small class="num" style="color:' + (dif >= 0 ? 'var(--rec)' : 'var(--desp)') + ';font-weight:700">' + (dif >= 0 ? '▲ ' : '▼ ') + '<span class="money">' + brl(Math.abs(dif)) + '</span> no mês</small></div>' +
+      '<svg viewBox="0 0 ' + W + ' ' + H + '" style="width:100%;height:auto;margin-top:8px"><polyline fill="none" stroke="var(--g1)" stroke-width="2.5" stroke-linejoin="round" points="' + xy.map(p => p.join(',')).join(' ') + '"/>' +
+      xy.map((p, i) => '<circle cx="' + p[0] + '" cy="' + p[1] + '" r="' + (i === xy.length - 1 ? 4 : 2.5) + '" fill="var(--g1)"/>').join('') +
+      xy.map((p, i) => (pts.length <= 7 || i % 2 === (pts.length - 1) % 2) ? '<text x="' + p[0] + '" y="' + (H - 1) + '" text-anchor="middle" font-size="10" fill="var(--muted)">' + mesCurto(pts[i].chave) + '</text>' : '').join('') + '</svg>' +
+      '<div class="note" style="margin:8px 0 0">Saldo inicial das contas e caixinhas + tudo que entrou − tudo que saiu (só o que está marcado como pago). Em ' + pts.length + ' meses: <b class="money" style="color:' + (dif12 >= 0 ? 'var(--rec)' : 'var(--desp)') + '">' + (dif12 >= 0 ? '+' : '−') + ' ' + brl(Math.abs(dif12)) + '</b>.</div></div></section>';
+  }
+  // categorias mês a mês
+  const cats = r.categorias.filter(c => c.atual || c.media).slice(0, S.abertos.relcat ? 40 : 8);
+  if (cats.length) {
+    const m6 = r.meses6;
+    h += '<section class="sec"><h2>Categorias mês a mês</h2><div class="note">Este mês comparado com a média dos 3 meses anteriores.</div><div class="card list">' + cats.map(c => {
+      const mx = Math.max(1, ...c.valores), v = c.variacao;
+      const tag = v === null ? '<small style="color:var(--muted)">novo</small>' : '<small class="num" style="font-weight:700;color:' + (v > 10 ? 'var(--desp)' : v < -10 ? 'var(--rec)' : 'var(--muted)') + '">' + (v > 0 ? '▲ ' : v < 0 ? '▼ ' : '') + Math.abs(v) + '%</small>';
+      return '<div class="row" data-cat="' + esc(c.nome) + '"><div class="cic" style="background:' + c.cor + '22">' + esc(c.icone) + '</div><div class="nm"><div>' + esc(c.nome) + '</div><small class="num"><span class="money">' + brl(c.atual) + '</span> · média <span class="money">' + brl(c.media) + '</span></small></div>' +
+        '<div style="display:flex;align-items:flex-end;gap:2px;height:28px;margin-right:8px" title="' + m6.map(mesCurto).join(' · ') + '">' + c.valores.map((x, i) => '<i style="display:block;width:5px;border-radius:2px;height:' + Math.max(2, Math.round(x / mx * 28)) + 'px;background:' + (i === c.valores.length - 1 ? c.cor : c.cor + '66') + '"></i>').join('') + '</div>' + tag + '</div>';
+    }).join('') + (r.categorias.length > 8 ? '<div class="row" data-abrir="relcat" style="justify-content:center;color:var(--g1);font-weight:700">' + (S.abertos.relcat ? 'mostrar menos' : 'ver todas (' + r.categorias.length + ')') + '</div>' : '') + '</div></section>';
+  }
+  return h;
 }
 
 function vMais() {
