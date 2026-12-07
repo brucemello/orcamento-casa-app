@@ -872,8 +872,8 @@ function nomesPorEmail_(base) {
 
 /* ------------------------------------------------------------------ preferências (por usuário, valem em todos os aparelhos) */
 
-const PREFS_PADRAO = { passado: false, quem: '', quemPadrao: '', comCartoes: true, avisar: false, tema: 'indigo' };
-const PREFS_BOOL = ['passado', 'comCartoes', 'avisar'];
+const PREFS_PADRAO = { passado: false, quem: '', quemPadrao: '', comCartoes: true, avisar: false, tema: 'indigo', alertasEmail: true };
+const PREFS_BOOL = ['passado', 'comCartoes', 'avisar', 'alertasEmail'];
 
 function prefs_() {
   try { return Object.assign({}, PREFS_PADRAO, JSON.parse(propsUsuario_().getProperty('PREFS') || '{}')); }
@@ -902,6 +902,7 @@ function apiDados(chave) {
   const hoje = mesAtual_();
   garantirMes_(hoje, email);
   garantirMes_(proximoMes_(hoje), email);
+  garantirGatilhoAlertas_();
   return dadosMes_(chaveValida_(chave, prefs_()), email);
 }
 
@@ -956,6 +957,7 @@ function dadosMes_(chave, email) {
     atividade: atividade,
     acertos: resumoAcertos_(eu ? eu.nome : (solo || '')),
     contas: resumoContas_({ lanc: todos }),
+    alertas: alertas_(baseRes),
     serie: serie_(baseRes, p.passado ? chave : (chave < prox ? prox : chave), p.passado ? 12 : 2),
     caixinhas: caixinhas_(base),
     categorias: base.cat.map(c => ({ nome: c.nome, tipo: c.tipo, icone: c.icone, cor: c.cor, limite: c.limite })),
@@ -1847,6 +1849,85 @@ function apiConta(acao, o, chave) {
   else if (acao === 'fatura') lancarFatura_(o.nome, o.chave, email);
   else throw new Error('Ação inválida.');
   return dadosMes_(chaveValida_(chave, prefs_()), email);
+}
+
+// ---- src/app/Alertas.js
+/**
+ * Alertas.js — avisos de vencimento e de limite de categoria.
+ *  - no app: d.alertas (quadro "Avisos" no Início)
+ *  - por e-mail: alertasDiarios() roda todo dia às 8h (gatilho instalado sozinho) e manda
+ *    um resumo para quem tem e-mail e não desligou "Alertas por e-mail"; só manda o que é novo.
+ */
+const ALERTA_DIAS = 3;
+
+/** Lista de alertas do mês atual. nivel: alto (vermelho) · medio (amarelo) · info */
+function alertas_(base) {
+  const hojeD = new Date(), hoje = new Date(hojeD.getFullYear(), hojeD.getMonth(), hojeD.getDate());
+  const mes = mesAtual_(), out = [];
+  const diasAte = d => Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - hoje) / 864e5);
+  // contas do mês (e atrasadas de meses anteriores)
+  base.lanc.filter(l => l.status === 'pendente' && l.valor && l.chave <= proximoMes_(mes)).forEach(l => {
+    const n = diasAte(l.data), g = grupoLanc_(l);
+    if (l.tipo === TIPO.rec) {
+      if (n < 0 && l.chave === mes) out.push({ k: 'rec:' + l.id, nivel: 'info', icone: '💰', id: l.id, texto: l.desc + ' (' + brl_(l.valor) + ') ainda não marcado como recebido' });
+      return;
+    }
+    if (g === 'cartao') return; // compra no cartão não vence sozinha (a fatura vence)
+    if (n < 0) out.push({ k: 'atr:' + l.id, nivel: 'alto', icone: '⚠️', id: l.id, texto: l.desc + ' ' + brl_(l.valor) + ' venceu dia ' + l.data.getDate() + (l.chave !== mes ? '/' + pad2_(l.data.getMonth() + 1) : '') });
+    else if (n <= ALERTA_DIAS) out.push({ k: 'ven:' + l.id + ':' + n, nivel: 'medio', icone: '⏰', id: l.id, texto: l.desc + ' ' + brl_(l.valor) + (n === 0 ? ' vence hoje' : n === 1 ? ' vence amanhã' : ' vence em ' + n + ' dias') });
+  });
+  // limites por categoria
+  resumoMes_(base, mes).porCategoria.filter(c => c.limite).forEach(c => {
+    const pct = Math.round(c.valor / c.limite * 100);
+    if (pct >= 100) out.push({ k: 'lim100:' + c.nome + ':' + mes, nivel: 'alto', icone: '🚨', cat: c.nome, texto: c.nome + ': ' + brl_(c.valor) + ' de ' + brl_(c.limite) + ' (' + pct + '%) — limite estourado' });
+    else if (pct >= 80) out.push({ k: 'lim80:' + c.nome + ':' + mes, nivel: 'medio', icone: '📊', cat: c.nome, texto: c.nome + ': ' + pct + '% do limite (' + brl_(c.limite - c.valor) + ' restante)' });
+  });
+  const ordem = { alto: 0, medio: 1, info: 2 };
+  return out.sort((a, b) => ordem[a.nivel] - ordem[b.nivel]);
+}
+
+/** Gatilho diário (8h). Também pode ser rodado pelo editor para testar. */
+function alertasDiarios() {
+  exigirAcesso_();
+  const base = lerBase_(), sp = PropertiesService.getScriptProperties(), mes = mesAtual_();
+  const lista = alertas_(base).filter(a => a.nivel !== 'info');
+  if (!lista.length) return 0;
+  let enviados = 0;
+  base.pes.forEach(p => {
+    p.emails.slice(0, 1).forEach(e => {
+      let pr = {};
+      try { pr = JSON.parse(sp.getProperty('U:' + e + ':PREFS') || '{}'); } catch (x) { }
+      if (pr.alertasEmail === false) return;
+      const kEnv = 'ALERTA_ENV:' + e;
+      let ja = {};
+      try { ja = JSON.parse(sp.getProperty(kEnv) || '{}'); } catch (x) { }
+      if (ja.mes !== mes) ja = { mes: mes, k: [] };
+      const novos = lista.filter(a => ja.k.indexOf(a.k) < 0);
+      if (!novos.length) return;
+      MailApp.sendEmail({
+        to: e, name: 'Orçamento Casa', subject: novos[0].icone + ' ' + (novos.length === 1 ? novos[0].texto : novos.length + ' avisos do Orçamento Casa'),
+        htmlBody: '<div style="font-family:system-ui,sans-serif;padding:16px;max-width:520px"><h3 style="margin:0 0 12px">Avisos de hoje</h3>' +
+          novos.map(a => '<p style="margin:6px 0">' + a.icone + ' ' + a.texto + '</p>').join('') +
+          '<p style="margin-top:16px"><a href="' + (cfg_('URL_PWA') || URL_PWA_PADRAO) + '">Abrir o Orçamento Casa</a></p>' +
+          '<p style="color:#888;font-size:12px">Para não receber, desligue "Alertas por e-mail" em Mais › Preferências.</p></div>'
+      });
+      ja.k = ja.k.concat(novos.map(a => a.k)).slice(-200);
+      sp.setProperty(kEnv, JSON.stringify(ja));
+      enviados++;
+    });
+  });
+  return enviados;
+}
+
+/** Instala o gatilho diário uma única vez (chamado ao abrir o app; não precisa rodar nada no editor). */
+function garantirGatilhoAlertas_() {
+  const sp = PropertiesService.getScriptProperties();
+  if (sp.getProperty('GATILHO_ALERTAS') === 'ok') return;
+  try {
+    const tem = ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'alertasDiarios');
+    if (!tem) ScriptApp.newTrigger('alertasDiarios').timeBased().everyDays(1).atHour(8).create();
+    sp.setProperty('GATILHO_ALERTAS', 'ok');
+  } catch (e) { console.warn('gatilho alertas: ' + e); }
 }
 
 /* demo-seed.js — dados fictícios do modo demonstração (casal Ana e Pedro), relativos ao mês atual. */

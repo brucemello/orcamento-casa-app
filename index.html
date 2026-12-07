@@ -323,7 +323,7 @@ nav .fab svg{width:28px;height:28px}
 <div class="sync" id="sync">Salvando…</div>
 
 <script src="config.js"></script>
-<script>window.VERSAO_WEB = '44f6696 · 07/12 07:53';</script>
+<script>window.VERSAO_WEB = '0fb7dd5 · 07/12 07:55';</script>
 <script src="api.js"></script>
 <script>
 /* ======================================================================= ícones */
@@ -497,6 +497,14 @@ function vInicio() {
   const prox = addMes(d.mesAtual, 1);
   const pend = (atual ? d.proximos.filter(l => l.status !== 'pago' && l.data.slice(0, 7) === prox) : []).sort((a, b) => a.data < b.data ? -1 : 1);
   let h = '';
+  // avisos (vencimentos e limites) — só no mês atual
+  const avs = (atual && d.alertas) || [];
+  if (avs.length) {
+    const cor = { alto: 'var(--desp)', medio: 'var(--warn)', info: 'var(--g1)' };
+    h += '<section class="sec"><h2>Avisos <span style="font-size:13px;color:var(--muted);font-weight:600">' + avs.length + '</span></h2><div class="card list">' + avs.slice(0, S.abertos.avisos ? 50 : 4).map(a =>
+      '<div class="row" ' + (a.id ? 'data-edit="' + esc(a.id) + '"' : 'data-cat="' + esc(a.cat || '') + '"') + ' style="border-left:3px solid ' + cor[a.nivel] + '"><span style="font-size:18px">' + a.icone + '</span><div class="nm"><div style="font-weight:600;white-space:normal">' + esc(a.texto) + '</div></div></div>').join('') +
+      (avs.length > 4 ? '<div class="row" data-abrir="avisos" style="justify-content:center;color:var(--g1);font-weight:700">' + (S.abertos.avisos ? 'mostrar menos' : 'ver todos (' + avs.length + ')') + '</div>' : '') + '</div></section>';
+  }
   // disponível x falta pagar (mês exibido)
   const lsTot = d.prefs.comCartoes ? d.lancamentos : d.lancamentos.filter(l => l.grupo !== 'cartao');
   const faltaPagar = lsTot.filter(l => l.status !== 'pago' && (l.tipo === 'Despesa' || l.tipo === 'Guardar')).sort((a, b) => a.data < b.data ? -1 : 1);
@@ -784,6 +792,7 @@ function vMais() {
     '<div class="f" style="margin:0 0 6px"><label>Cor do app</label><div class="temas">' + [['indigo', '#4f46e5,#7c3aed'], ['oceano', '#0369a1,#06b6d4'], ['grafite', '#18181b,#52525b'], ['rosa', '#be185d,#f43f5e'], ['laranja', '#c2410c,#f59e0b'], ['verde', '#0b8a4a,#13a85c']].map(t =>
       '<button class="' + ((d.prefs.tema || 'indigo') === t[0] ? 'on' : '') + '" data-tema="' + t[0] + '" style="background:linear-gradient(160deg,' + t[1] + ')" aria-label="' + t[0] + '"></button>').join('') + '</div></div>' +
     '<div class="sw"><div><b>Incluir compras no cartão nos totais</b><small>Desligado: só a fatura conta (evita contar duas vezes)</small></div><button class="tog' + (d.prefs.comCartoes ? ' on' : '') + '" data-pref="comCartoes"></button></div>' +
+    '<div class="sw"><div><b>Alertas por e-mail</b><small>Resumo às 8h: contas vencendo/atrasadas e limites de categoria (só o que é novo)</small></div><button class="tog' + (d.prefs.alertasEmail !== false ? ' on' : '') + '" data-pref="alertasEmail"></button></div>' +
     (d.solo ? '' : '<div class="sw"><div><b>Avisar por e-mail quando alguém pagar</b><small>Ex.: "Taís pagou: Luz R$ 230"</small></div><button class="tog' + (d.prefs.avisar ? ' on' : '') + '" data-pref="avisar"></button></div>') +
     '<div class="sw"><div><b>Ver meses anteriores</b><small>Desligado: só o mês atual e os próximos</small></div><button class="tog' + (d.prefs.passado ? ' on' : '') + '" data-pref="passado"></button></div>' +
     (d.solo ? '' : '<div class="f" style="margin:10px 0 0"><label>Ao lançar, já marcar como de</label><div class="pills">' + pessoasTodas().map(p => '<button class="' + ((d.prefs.quemPadrao || d.eu.nome) === p.nome ? 'on' : '') + '" data-qpad="' + esc(p.nome) + '">' + esc(p.nome) + '</button>').join('') + '</div></div>') +
@@ -1145,7 +1154,7 @@ function marcar(id) {
 
 /* ======================================================================= eventos */
 document.addEventListener('click', e => {
-  const t = e.target.closest('button,[data-edit],[data-fixo],[data-cat],[data-cxedit],[data-pes],[data-catedit],[data-reload],[data-go],a[data-novo],a[data-novofixo],a[data-movcx],[data-pinset],[data-pinoff],[data-pinlock],[data-publicar],[data-recarregar],[data-bioon],[data-biooff],[data-sair],[data-atualizarweb],[data-atalho],[data-senha],[data-share],[data-compart],[data-tema],[data-acerto],[data-acertoedit],[data-salvaracerto],[data-delacerto],[data-div],[data-dia],[data-novovenc],[data-novolanc],a[data-pref],a[data-per],[data-contaver],[data-conta],[data-tipoconta],[data-salvarconta],[data-delconta],a[data-lancfat],[data-pagconta]');
+  const t = e.target.closest('button,[data-edit],[data-fixo],[data-cat],[data-cxedit],[data-pes],[data-catedit],[data-reload],[data-go],a[data-novo],a[data-novofixo],a[data-movcx],[data-pinset],[data-pinoff],[data-pinlock],[data-publicar],[data-recarregar],[data-bioon],[data-biooff],[data-sair],[data-atualizarweb],[data-atalho],[data-senha],[data-share],[data-compart],[data-tema],[data-acerto],[data-acertoedit],[data-salvaracerto],[data-delacerto],[data-div],[data-dia],[data-novovenc],[data-novolanc],a[data-pref],a[data-per],[data-contaver],[data-conta],[data-tipoconta],[data-salvarconta],[data-delconta],a[data-lancfat],[data-pagconta],[data-abrir]');
   if (!t) return;
   const ds = t.dataset;
   if (ds.pay) { e.stopPropagation(); return marcar(ds.pay); }
@@ -1155,7 +1164,7 @@ document.addEventListener('click', e => {
   if (ds.quem !== undefined) { S.d.prefs.quem = ds.quem; render(); return call('apiPrefs', { quem: ds.quem }, S.chave).then(aplicar); }
   if (ds.pref) {
     const v = !S.d.prefs[ds.pref]; S.d.prefs[ds.pref] = v; render();
-    const msg = { passado: v ? 'Meses anteriores liberados' : 'Mostrando mês atual e próximos', comCartoes: v ? 'Compras no cartão incluídas nos totais' : 'Compras no cartão fora dos totais (a fatura conta)', avisar: v ? 'Você vai receber um e-mail quando outra pessoa pagar' : 'Aviso por e-mail desligado' }[ds.pref];
+    const msg = { passado: v ? 'Meses anteriores liberados' : 'Mostrando mês atual e próximos', comCartoes: v ? 'Compras no cartão incluídas nos totais' : 'Compras no cartão fora dos totais (a fatura conta)', avisar: v ? 'Você vai receber um e-mail quando outra pessoa pagar' : 'Aviso por e-mail desligado', alertasEmail: v ? 'Alertas por e-mail ligados' : 'Alertas por e-mail desligados' }[ds.pref];
     return call('apiPrefs', { [ds.pref]: v }, S.chave).then(d => { aplicar(d); toast(msg); });
   }
   if (ds.qpad) { S.d.prefs.quemPadrao = ds.qpad; render(); return call('apiPrefs', { quemPadrao: ds.qpad }, S.chave).then(aplicar); }
