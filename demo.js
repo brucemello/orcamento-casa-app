@@ -337,6 +337,11 @@ function grupoLanc_(l) {
   if (l.tipo === TIPO.rec) return 'receita';
   if (l.tipo === TIPO.guardar || l.tipo === TIPO.resgatar) return 'caixinha';
   if (l.fixo || l.cat === 'Cartão de crédito' || norm_(l.por) === 'importacao') return 'conta';
+  // contas cadastradas (aba Contas) mandam: pagamento reconhecido como cartão = compra no cartão
+  if (typeof CONTAS_CACHE_ !== 'undefined' && CONTAS_CACHE_ && l.pag) {
+    const c = contaDoPag_(l.pag, CONTAS_CACHE_);
+    if (c) return c.tipo === 'Cartão de crédito' ? 'cartao' : 'avulso';
+  }
   if (RE_CARTAO.test(String(l.pag || ''))) return 'cartao';
   return 'avulso';
 }
@@ -853,7 +858,8 @@ function lancOut_(l, nomes) {
   return {
     id: l.id, data: isoDe_(l.data), dia: l.data.getDate(), tipo: l.tipo, desc: l.desc, cat: l.cat, valor: l.valor,
     quem: l.quem, pag: l.pag, status: l.status, cx: l.cx, fixo: l.fixo === 'IMP' ? '' : l.fixo, parcela: l.parcela, obs: l.obs,
-    grupo: grupoLanc_(l), por: (nomes && nomes[String(l.por).toLowerCase()]) || ''
+    grupo: grupoLanc_(l), por: (nomes && nomes[String(l.por).toLowerCase()]) || '',
+    conta: (typeof CONTAS_CACHE_ !== 'undefined' && CONTAS_CACHE_ && l.pag) ? ((contaDoPag_(l.pag, CONTAS_CACHE_) || {}).nome || '') : ''
   };
 }
 
@@ -921,6 +927,7 @@ function dadosMes_(chave, email) {
   todos.forEach(l => { if (l.pag) pags[l.pag] = (pags[l.pag] || 0) + 1; });
   const ini = new Date(hojeD.getFullYear(), hojeD.getMonth(), hojeD.getDate());
   const nomes = nomesPorEmail_(base);
+  try { CONTAS_CACHE_ = lerContas_().filter(c => c.ativo); } catch (e) { CONTAS_CACHE_ = null; }
   // sem cartões: compras no cartão saem dos totais (a fatura já é uma conta do mês)
   const baseRes = p.comCartoes ? base : Object.assign({}, base, { lanc: base.lanc.filter(l => grupoLanc_(l) !== 'cartao') });
   const doMes = base.lanc.filter(l => l.chave === chave);
@@ -948,6 +955,7 @@ function dadosMes_(chave, email) {
     resumoProx: resumoMes_(baseRes, prox),
     atividade: atividade,
     acertos: resumoAcertos_(eu ? eu.nome : (solo || '')),
+    contas: resumoContas_({ lanc: todos }),
     serie: serie_(baseRes, p.passado ? chave : (chave < prox ? prox : chave), p.passado ? 12 : 2),
     caixinhas: caixinhas_(base),
     categorias: base.cat.map(c => ({ nome: c.nome, tipo: c.tipo, icone: c.icone, cor: c.cor, limite: c.limite })),
@@ -1143,7 +1151,7 @@ function rotear_(req) {
     apiPinStatus: apiPinStatus, apiPinEntrar: apiPinEntrar, apiPinDefinir: apiPinDefinir, apiPinBloquear: apiPinBloquear,
     apiBioRegistrar: apiBioRegistrar, apiBioEntrar: apiBioEntrar, apiBioRemover: apiBioRemover,
     apiPublicar: apiPublicar, apiSair: apiSair, apiAtalhoChave: apiAtalhoChave, apiAtalhoRemover: apiAtalhoRemover,
-    apiSenhaDefinir: apiSenhaDefinir, apiAcerto: apiAcerto
+    apiSenhaDefinir: apiSenhaDefinir, apiAcerto: apiAcerto, apiConta: apiConta
   };
   const fn = ACOES_[req.acao];
   if (!fn) throw new Error('Ação inválida');
@@ -1700,6 +1708,147 @@ function apiAcerto(acao, o, chave) {
   return dadosMes_(chaveValida_(chave, prefs_()), email);
 }
 
+// ---- src/app/Contas.js
+/**
+ * Contas.js — contas e cartões (aba "Contas", criada sozinha).
+ *   Nome | Tipo | Ícone | Cor | Saldo inicial | Fechamento | Vencimento | Limite | Reconhecer | Ativo
+ * Tipo: Conta corrente · Cartão de crédito · Dinheiro · Investimento
+ * "Reconhecer": palavras que identificam a conta no campo Pagamento do lançamento
+ *   (ex.: "itau, uniclass, final 1234") — assim o Apple Pay / notificação caem no cartão certo.
+ */
+const ABA_CONTAS = 'Contas';
+const COLS_CONTAS = ['Nome', 'Tipo', 'Ícone', 'Cor', 'Saldo inicial', 'Fechamento', 'Vencimento', 'Limite', 'Reconhecer', 'Ativo'];
+const TIPOS_CONTA = ['Conta corrente', 'Cartão de crédito', 'Dinheiro', 'Investimento'];
+let CONTAS_CACHE_ = null; // preenchido em dadosMes_ para grupoLanc_ reconhecer cartões cadastrados
+
+function abaContas_() {
+  const ss = ss_();
+  let sh = ss.getSheetByName(ABA_CONTAS);
+  if (!sh) {
+    sh = ss.insertSheet(ABA_CONTAS);
+    sh.getRange(1, 1, 1, COLS_CONTAS.length).setValues([COLS_CONTAS]).setFontWeight('bold').setBackground('#312e81').setFontColor('#ffffff');
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+
+function lerContas_() {
+  return linhas_(abaContas_(), COLS_CONTAS.length).map((r, i) => ({
+    row: i + 2, nome: String(r[0]).trim(), tipo: TIPOS_CONTA.indexOf(String(r[1])) >= 0 ? String(r[1]) : 'Conta corrente',
+    icone: String(r[2] || ''), cor: String(r[3] || '#4f46e5'), inicial: num_(r[4]),
+    fechamento: Math.min(31, Math.max(0, parseInt(r[5], 10) || 0)), vencimento: Math.min(31, Math.max(0, parseInt(r[6], 10) || 0)),
+    limite: num_(r[7]), reconhecer: String(r[8] || ''), ativo: simNao_(r[9])
+  })).filter(c => c.nome);
+}
+
+/** Acha a conta de um lançamento pelo campo Pagamento (nome ou palavras de "Reconhecer"). */
+function contaDoPag_(pag, contas) {
+  const p = norm_(pag);
+  if (!p) return null;
+  let melhor = null, tam = 0;
+  contas.forEach(c => {
+    [c.nome].concat(c.reconhecer.split(/[,;]/)).map(norm_).filter(x => x.length >= 2).forEach(t => {
+      if (p.indexOf(t) >= 0 && t.length > tam) { melhor = c; tam = t.length; }
+    });
+  });
+  return melhor;
+}
+
+/** Em que fatura cai uma compra no cartão: { fecha: Date, vence: Date, chave: 'yyyy-MM' do vencimento }. */
+function faturaDa_(data, cartao) {
+  const F = cartao.fechamento || 31, V = cartao.vencimento || 10;
+  const y = data.getFullYear(), m = data.getMonth();
+  const ult = (yy, mm) => new Date(yy, mm + 1, 0).getDate();
+  // fechamento no mês da compra se a compra foi até o dia do fechamento; senão no mês seguinte
+  let fy = y, fm = m;
+  if (data.getDate() > Math.min(F, ult(y, m))) { fm++; if (fm > 11) { fm = 0; fy++; } }
+  const fecha = new Date(fy, fm, Math.min(F, ult(fy, fm)));
+  // vencimento: mesmo mês do fechamento se o dia de vencimento vem depois; senão mês seguinte
+  let vy = fy, vm = fm;
+  if (V <= F) { vm++; if (vm > 11) { vm = 0; vy++; } }
+  const vence = new Date(vy, vm, Math.min(V, ult(vy, vm)));
+  return { fecha: fecha, vence: vence, chave: chaveMes_(vence) };
+}
+
+/** Resumo de contas e cartões para o app. */
+function resumoContas_(base) {
+  const contas = lerContas_().filter(c => c.ativo), hoje = new Date();
+  const hojeD = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
+  const daConta = {};
+  base.lanc.forEach(l => { const c = contaDoPag_(l.pag, contas); if (c) (daConta[c.nome] = daConta[c.nome] || []).push(l); });
+  return contas.map(c => {
+    const ls = daConta[c.nome] || [];
+    const o = { nome: c.nome, tipo: c.tipo, icone: c.icone || ({ 'Cartão de crédito': '💳', Dinheiro: '💵', Investimento: '📈' }[c.tipo] || '🏦'),
+      cor: c.cor, inicial: c.inicial, fechamento: c.fechamento, vencimento: c.vencimento, limite: c.limite, reconhecer: c.reconhecer };
+    if (c.tipo === 'Cartão de crédito') {
+      const faturas = {};
+      ls.filter(l => l.tipo === TIPO.desp && grupoLanc_(l) !== 'conta').forEach(l => {
+        const f = faturaDa_(l.data, c);
+        const k = f.chave;
+        faturas[k] = faturas[k] || { chave: k, fecha: isoDe_(f.fecha), vence: isoDe_(f.vence), total: 0, qtd: 0 };
+        faturas[k].total = r2_(faturas[k].total + l.valor); faturas[k].qtd++;
+      });
+      const lista = Object.keys(faturas).sort().map(k => faturas[k]);
+      // fatura aberta = a primeira que ainda não fechou; atual = a que vence a seguir
+      const aberta = lista.filter(f => dataIso_(f.fecha) >= hojeD)[0] || null;
+      const aVencer = lista.filter(f => dataIso_(f.vence) >= hojeD)[0] || null;
+      o.faturas = lista.slice(-6);
+      o.aberta = aberta; o.aVencer = aVencer;
+      o.usado = r2_(lista.filter(f => dataIso_(f.vence) >= hojeD).reduce((a, f) => a + f.total, 0));
+      o.disponivel = c.limite ? r2_(c.limite - o.usado) : 0;
+    } else {
+      let saldo = c.inicial;
+      ls.filter(l => l.status === 'pago').forEach(l => {
+        if (l.tipo === TIPO.rec || l.tipo === TIPO.resgatar) saldo += l.valor;
+        else saldo -= l.valor;
+      });
+      o.saldo = r2_(saldo);
+    }
+    return o;
+  });
+}
+
+function salvarConta_(o, email) {
+  return comLock_(() => {
+    const nome = String(o.nome || '').trim();
+    if (!nome) throw new Error('Informe o nome.');
+    const tipo = TIPOS_CONTA.indexOf(o.tipo) >= 0 ? o.tipo : 'Conta corrente';
+    if (tipo === 'Cartão de crédito' && (!(+o.fechamento) || !(+o.vencimento))) throw new Error('Informe o dia de fechamento e de vencimento do cartão.');
+    const linha = [nome, tipo, o.icone || '', o.cor || '#4f46e5', num_(o.inicial) || 0, +o.fechamento || '', +o.vencimento || '', num_(o.limite) || '', String(o.reconhecer || '').trim(), o.ativo === false ? false : true];
+    const sh = abaContas_(), atual = lerContas_();
+    const antigo = String(o.antigo || nome);
+    const ex = atual.filter(c => norm_(c.nome) === norm_(antigo))[0];
+    if (ex) sh.getRange(ex.row, 1, 1, linha.length).setValues([linha]);
+    else {
+      if (atual.some(c => norm_(c.nome) === norm_(nome))) throw new Error('Já existe uma conta com esse nome.');
+      sh.getRange(sh.getLastRow() + 1, 1, 1, linha.length).setValues([linha]);
+    }
+    log_(email, 'app', ex ? 'editado' : 'criado', ABA_CONTAS, nome, nome, tipo);
+  });
+}
+
+/** Cria/atualiza nos Mensais o lançamento da fatura do cartão (vencimento, total das compras). */
+function lancarFatura_(nomeCartao, chave, email) {
+  const base = lerBase_(), c = resumoContas_(base).filter(x => x.nome === nomeCartao && x.tipo === 'Cartão de crédito')[0];
+  if (!c) throw new Error('Cartão não encontrado.');
+  const f = (c.faturas || []).filter(x => x.chave === chave)[0];
+  if (!f || !f.total) throw new Error('Não há compras nessa fatura.');
+  const idFixo = 'FAT:' + nomeCartao;
+  const ex = base.lanc.filter(l => l.fixo === idFixo && l.chave === chave)[0];
+  salvarLanc_({ id: ex ? ex.id : '', tipo: TIPO.desp, desc: 'Fatura ' + nomeCartao, cat: 'Cartão de crédito', valor: f.total, data: f.vence,
+    quem: ex ? ex.quem : (pessoaDe_(base, email) || { nome: CASA }).nome, pag: '', status: ex ? (ex.status === 'pago' ? 'pago' : 'pendente') : 'pendente', fixo: idFixo }, email, 'app');
+}
+
+function apiConta(acao, o, chave) {
+  const email = exigirApp_();
+  o = o || {};
+  if (acao === 'salvar') salvarConta_(o, email);
+  else if (acao === 'excluir') comLock_(() => { const c = lerContas_().filter(x => norm_(x.nome) === norm_(o.nome))[0]; if (c) abaContas_().deleteRow(c.row); });
+  else if (acao === 'fatura') lancarFatura_(o.nome, o.chave, email);
+  else throw new Error('Ação inválida.');
+  return dadosMes_(chaveValida_(chave, prefs_()), email);
+}
+
 /* demo-seed.js — dados fictícios do modo demonstração (casal Ana e Pedro), relativos ao mês atual. */
 function semearDemo_() {
   const sp = PropertiesService.getScriptProperties();
@@ -1751,6 +1900,11 @@ function semearDemo_() {
   base.lanc.forEach(l => {
     if (l.chave < hoje || (l.chave === hoje && l.data.getDate() < hojeDia)) sh.getRange(l.row, 9).setValue(STATUS.pago);
   });
+
+  // contas e cartões
+  salvarConta_({ nome: 'Nubank', tipo: 'Cartão de crédito', fechamento: 3, vencimento: 10, limite: 8000, reconhecer: 'nubank, cartão', cor: '#8b5cf6' }, 'demo');
+  salvarConta_({ nome: 'Conta Inter', tipo: 'Conta corrente', inicial: 3200, reconhecer: 'pix, débito, boleto, inter', cor: '#f97316' }, 'demo');
+  salvarConta_({ nome: 'Carteira', tipo: 'Dinheiro', inicial: 150, reconhecer: 'dinheiro', cor: '#16a34a' }, 'demo');
 
   // caixinhas e orçamento
   gravar_('cx', { nome: 'Reserva de segurança', icone: '🛟', meta: 15000, inicial: 8000 }, 'nome');

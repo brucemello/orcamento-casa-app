@@ -323,7 +323,7 @@ nav .fab svg{width:28px;height:28px}
 <div class="sync" id="sync">Salvando…</div>
 
 <script src="config.js"></script>
-<script>window.VERSAO_WEB = 'bb4ce11 · 07/12 07:37';</script>
+<script>window.VERSAO_WEB = '44f6696 · 07/12 07:53';</script>
 <script src="api.js"></script>
 <script>
 /* ======================================================================= ícones */
@@ -525,6 +525,15 @@ function vInicio() {
   else h += '<div class="empty" style="padding:14px 0 0">🎉 Tudo pago em ' + mesNome(d.chave, true) + '.</div>';
   if (!d.prefs.comCartoes && r.cartoes) h += '<div class="note" style="margin:12px 0 0">💳 Compras no cartão este mês: <b class="money">' + brl(r.cartoes) + '</b> — fora dos totais (entram pela fatura). <a data-go="trans" data-per="dia">ver</a></div>';
   h += '</div></section>';
+  // faturas dos cartões
+  const cards = (d.contas || []).filter(c => c.tipo === 'Cartão de crédito' && (c.aVencer || c.aberta));
+  if (cards.length) h += '<section class="sec"><h2>Cartões <a data-go="mais">contas</a></h2><div class="card list">' + cards.map(c => {
+    const f = c.aVencer, ab = c.aberta && (!f || c.aberta.chave !== f.chave) ? c.aberta : null;
+    return '<div class="row" data-contaver="' + esc(c.nome) + '"><div class="cic" style="background:' + c.cor + '33">' + esc(c.icone) + '</div><div class="nm"><div>' + esc(c.nome) + '</div><small>' +
+      (f ? 'fatura vence ' + f.vence.slice(8) + '/' + f.vence.slice(5, 7) : 'sem fatura a vencer') + (ab ? ' · aberta <span class="money">' + brl(ab.total) + '</span> (fecha ' + ab.fecha.slice(8) + '/' + ab.fecha.slice(5, 7) + ')' : '') + '</small>' +
+      (c.limite ? '<div class="prog"><i style="width:' + Math.min(100, Math.round(c.usado / c.limite * 100)) + '%;background:' + (c.usado / c.limite > .85 ? 'var(--desp)' : 'var(--g1)') + '"></i></div>' : '') + '</div>' +
+      '<div class="v num desp"><span class="money">' + brl(f ? f.total : 0) + '</span><small>' + (c.limite ? 'disp. ' + brl(c.disponivel).replace(/,\d\d$/, '') : '') + '</small></div></div>';
+  }).join('') + '</div></section>';
   // acertos e atividade
   const ac = (d.acertos && d.acertos.saldo) || [];
   if (ac.length) h += '<section class="sec"><h2>Acertos <a data-go="mais">ver</a></h2><div class="card list">' + ac.map(a =>
@@ -654,7 +663,8 @@ function vDiaDia() {
   h += caixaBusca();
   // por cartão / forma de pagamento
   const formas = {};
-  base.forEach(l => { const k = l.pag || (l.grupo === 'cartao' ? 'Cartão' : 'Sem forma'); formas[k] = (formas[k] || 0) + l.valor; });
+  const formaDe = l => l.conta || l.pag || (l.grupo === 'cartao' ? 'Cartão' : 'Sem forma');
+  base.forEach(l => { const k = formaDe(l); formas[k] = (formas[k] || 0) + l.valor; });
   const cats = {};
   base.forEach(l => { const c = l.cat || 'Outros'; cats[c] = (cats[c] || 0) + l.valor; });
   const chip = (val, rot, v) => '<button class="chip' + (f === val ? ' on' : '') + '" data-f="' + esc(val) + '">' + rot + ' · <span class="money">' + brl(v).replace(/,\d\d$/, '') + '</span></button>';
@@ -663,7 +673,7 @@ function vDiaDia() {
   h += '<div class="dayh"><span>Por categoria</span></div><div class="chips" style="margin-top:0">' +
     Object.keys(cats).sort((a, b) => cats[b] - cats[a]).map(c => chip('c:' + c, esc(catDe(c).icone + ' ' + c), cats[c])).join('') + '</div>';
   let ls = base;
-  if (f.indexOf('f:') === 0) ls = ls.filter(l => (l.pag || (l.grupo === 'cartao' ? 'Cartão' : 'Sem forma')) === f.slice(2));
+  if (f.indexOf('f:') === 0) ls = ls.filter(l => formaDe(l) === f.slice(2));
   else if (f.indexOf('c:') === 0) ls = ls.filter(l => (l.cat || 'Outros') === f.slice(2));
   if (!ls.length) return h + '<div class="card empty" style="margin-top:14px"><div class="e">💳</div>Nenhuma compra do dia a dia ' + (f === 'todas' ? 'neste mês' : 'neste filtro') + '. Toque em <b>+</b> ou ligue o Apple Pay em Mais.</div>';
   h += '<div class="dayh"><span>' + (f === 'todas' ? 'Compras' : esc(f.slice(2))) + ' · ' + ls.length + '</span><span class="num money">' + brl(somaV(ls)) + '</span></div>';
@@ -751,6 +761,12 @@ function vMais() {
   let h = '<section class="sec"><h2>Caixinhas <a data-novo="cx">+ nova</a></h2><div class="card list">' + (d.caixinhas.map(c =>
     '<div class="row" data-cxedit="' + esc(c.nome) + '"><div class="cic" style="background:#f1eafe">' + esc(c.icone) + '</div><div class="nm"><div>' + esc(c.nome) + '</div><small class="num">' + (c.meta ? c.pct + '% da meta de <span class="money">' + brl(c.meta) + '</span>' : 'sem meta') + '</small>' +
     (c.meta ? '<div class="prog"><i style="width:' + c.pct + '%;background:var(--cx)"></i></div>' : '') + '</div><div class="v cx num money">' + brl(c.saldo) + '</div></div>').join('') || '<div class="empty">Nenhuma caixinha.</div>') + '</div></section>';
+  h += '<section class="sec"><h2>Contas e cartões <a data-conta="nova">+ nova</a></h2><div class="card list">' + ((d.contas || []).length ? d.contas.map(c =>
+    '<div class="row" data-contaver="' + esc(c.nome) + '"><div class="cic" style="background:' + c.cor + '33">' + esc(c.icone) + '</div><div class="nm"><div>' + esc(c.nome) + '</div><small>' + esc(c.tipo) +
+    (c.tipo === 'Cartão de crédito' ? ' · fecha dia ' + c.fechamento + ' · vence dia ' + c.vencimento : '') + '</small></div>' +
+    (c.tipo === 'Cartão de crédito' ? '<div class="v num desp"><span class="money">' + brl(c.aVencer ? c.aVencer.total : 0) + '</span><small>próx. fatura</small></div>'
+      : '<div class="v num ' + (c.saldo < 0 ? 'desp' : 'rec') + '"><span class="money">' + brl(c.saldo) + '</span><small>saldo</small></div>') + '</div>').join('')
+    : '<div class="empty" style="padding:16px">Cadastre suas contas (corrente, dinheiro, investimento) e cartões com dia de fechamento e vencimento. As compras caem sozinhas na fatura certa.</div>') + '</div></section>';
   const ac = d.acertos || { saldo: [], itens: [] };
   const outros = d.pessoas.filter(p => p.nome !== d.eu.nome);
   if (outros.length) {
@@ -834,6 +850,7 @@ function drawLanc(novo) {
   if (k !== 'cx') h += '<div class="f"><label>Categoria</label><div class="catgrid">' + cats.map(c => '<button class="' + (o.cat === c.nome ? 'on' : '') + '" data-set="cat" data-v="' + esc(c.nome) + '"><span>' + esc(c.icone) + '</span>' + esc(c.nome) + '</button>').join('') + '</div></div>';
   h += '<div class="two"><div class="f"><label>Data</label><input type="date" id="fData" value="' + esc(o.data) + '"></div>' +
     '<div class="f"><label>Pagamento</label><input id="fPag" list="dlPag" value="' + esc(o.pag) + '" placeholder="Pix, cartão…"><datalist id="dlPag">' + pags.map(x => '<option value="' + esc(x) + '">').join('') + '</datalist></div></div>';
+  if ((d.contas || []).length) h += '<div class="pills" style="margin:-6px 0 14px">' + d.contas.map(c => '<button class="' + (o.pag === c.nome ? 'on' : '') + '" data-pagconta="' + esc(c.nome) + '">' + esc(c.icone + ' ' + c.nome) + '</button>').join('') + '</div>';
   // dividir compra com outra pessoa (vira acerto)
   const pagador = (!o.quem || o.quem === 'Casa') ? d.eu.nome : o.quem;
   const outrosDiv = d.pessoas.map(p => p.nome).filter(n => n !== pagador);
@@ -871,6 +888,11 @@ function ligarValor(sel, campo) {
     S.form.o[campo] = cents / 100; el.value = brl(cents / 100);
   });
   el.addEventListener('focus', () => setTimeout(() => el.setSelectionRange(el.value.length, el.value.length), 0));
+}
+
+function lerCampoConta() {
+  const o = S.form.o, v = id => { const e = document.getElementById(id); return e ? e.value : undefined; };
+  [['fNome', 'nome'], ['fIcone', 'icone'], ['fFech', 'fechamento'], ['fVenc', 'vencimento'], ['fRec', 'reconhecer']].forEach(x => { const val = v(x[0]); if (val !== undefined) o[x[1]] = val; });
 }
 
 function lerCampos() {
@@ -994,6 +1016,45 @@ function atalhoHtml(chave) {
   return h;
 }
 
+const TIPOS_CONTA = [['Conta corrente', '🏦'], ['Cartão de crédito', '💳'], ['Dinheiro', '💵'], ['Investimento', '📈']];
+function verConta(nome) {
+  const c = S.d.contas.find(x => x.nome === nome); if (!c) return;
+  let h = '<h3>' + esc(c.icone + ' ' + c.nome) + '<button data-close="1">×</button></h3>';
+  if (c.tipo === 'Cartão de crédito') {
+    h += '<div class="kpis" style="margin-top:0"><div><small>Próxima fatura</small><b class="num money">' + brl(c.aVencer ? c.aVencer.total : 0) + '</b></div><div><small>Limite usado</small><b class="num money">' + brl(c.usado) + '</b></div><div><small>Disponível</small><b class="num money">' + (c.limite ? brl(c.disponivel) : '—') + '</b></div></div>';
+    h += '<div class="note" style="margin-top:12px">Fecha todo dia <b>' + c.fechamento + '</b> e vence dia <b>' + c.vencimento + '</b>. Compras até o fechamento entram na fatura do mês; depois, na seguinte.</div>';
+    h += '<div class="dayh"><span>Faturas</span></div><div class="card list">' + ((c.faturas || []).length ? c.faturas.slice().reverse().map(f =>
+      '<div class="row" style="cursor:default"><div class="nm"><div style="text-transform:capitalize">' + mesNome(f.chave, true) + ' ' + f.chave.slice(0, 4) + (c.aberta && c.aberta.chave === f.chave ? ' <span class="por">aberta</span>' : '') + '</div><small>fecha ' + f.fecha.slice(8) + '/' + f.fecha.slice(5, 7) + ' · vence ' + f.vence.slice(8) + '/' + f.vence.slice(5, 7) + ' · ' + f.qtd + ' compras</small></div>' +
+      '<div class="v num"><span class="money">' + brl(f.total) + '</span><small><a data-lancfat="' + esc(c.nome) + '" data-ch="' + f.chave + '" style="color:var(--g1);cursor:pointer">lançar nos Mensais</a></small></div></div>').join('')
+      : '<div class="empty" style="padding:16px">Nenhuma compra reconhecida neste cartão. Confira as palavras em "Reconhecer".</div>') + '</div>';
+    h += '<div class="note" style="margin-top:10px">"Lançar nos Mensais" cria (ou atualiza) a conta "Fatura ' + esc(c.nome) + '" no vencimento, com o total das compras. Se você já tem um fixo para essa fatura, pause-o em Planejamento para não contar duas vezes.</div>';
+  } else {
+    h += '<div class="kpis" style="margin-top:0;grid-template-columns:1fr 1fr"><div><small>Saldo</small><b class="num money" style="color:' + (c.saldo < 0 ? 'var(--desp)' : 'var(--rec)') + '">' + brl(c.saldo) + '</b></div><div><small>Saldo inicial</small><b class="num money">' + brl(c.inicial) + '</b></div></div>';
+    h += '<div class="note" style="margin-top:12px">Saldo = inicial + receitas pagas − despesas pagas com pagamento reconhecido nesta conta (' + esc(c.reconhecer || c.nome) + ').</div>';
+  }
+  h += '<button class="btn" data-conta="editar" data-nome="' + esc(c.nome) + '">Editar</button>';
+  abrir(h);
+}
+function formConta(c) {
+  S.form = { k: 'conta', o: Object.assign({ nome: '', tipo: 'Cartão de crédito', icone: '', cor: PALETA[3], inicial: 0, fechamento: '', vencimento: '', limite: 0, reconhecer: '' }, c || {}, { antigo: c ? c.nome : '' }) };
+  drawConta();
+}
+function drawConta() {
+  const o = S.form.o, card = o.tipo === 'Cartão de crédito';
+  let h = '<h3>' + (o.antigo ? 'Editar conta' : 'Nova conta ou cartão') + '<button data-close="1">×</button></h3>';
+  h += '<div class="pills" style="margin-bottom:14px">' + TIPOS_CONTA.map(t => '<button class="' + (o.tipo === t[0] ? 'on' : '') + '" data-tipoconta="' + t[0] + '">' + t[1] + ' ' + t[0] + '</button>').join('') + '</div>';
+  h += '<div class="two"><div class="f"><label>Nome</label><input id="fNome" value="' + esc(o.nome) + '" placeholder="' + (card ? 'Ex.: Itaú Uniclass' : 'Ex.: BTG') + '"></div><div class="f"><label>Ícone</label><input id="fIcone" value="' + esc(o.icone) + '" maxlength="4" placeholder="' + (TIPOS_CONTA.find(t => t[0] === o.tipo) || ['', '🏦'])[1] + '"></div></div>';
+  if (card) {
+    h += '<div class="two"><div class="f"><label>Fecha todo dia</label><input id="fFech" type="number" min="1" max="31" inputmode="numeric" value="' + esc(o.fechamento) + '"></div><div class="f"><label>Vence todo dia</label><input id="fVenc" type="number" min="1" max="31" inputmode="numeric" value="' + esc(o.vencimento) + '"></div></div>';
+    h += '<div class="f"><label>Limite</label><input class="num" id="fLimite" inputmode="numeric" value="' + brl(o.limite) + '"></div>';
+  } else h += '<div class="f"><label>Saldo inicial (hoje)</label><input class="num" id="fIni" inputmode="numeric" value="' + brl(o.inicial) + '"></div>';
+  h += '<div class="f"><label>Reconhecer pelo pagamento (palavras separadas por vírgula)</label><input id="fRec" value="' + esc(o.reconhecer) + '" placeholder="' + (card ? 'itau, uniclass, final 1234' : 'btg, pix, débito') + '" autocapitalize="off"></div>';
+  h += '<div class="note" style="margin-top:-6px">Quando o Pagamento de um lançamento (ou o cartão do Apple Pay / notificação) tiver uma dessas palavras, ele cai nesta ' + (card ? 'fatura' : 'conta') + '.</div>';
+  h += '<div class="f"><label>Cor</label><div class="cores">' + PALETA.map(c => '<button class="' + (o.cor === c ? 'on' : '') + '" style="background:' + c + '" data-set="cor" data-v="' + c + '"></button>').join('') + '</div></div>';
+  h += '<button class="btn" data-salvarconta="1">Salvar</button>' + (o.antigo ? '<button class="btn ghost" data-delconta="1" style="margin-top:10px">Excluir</button>' : '');
+  abrir(h); ligarValor('#fLimite', 'limite'); ligarValor('#fIni', 'inicial');
+}
+
 function formAcerto(a) {
   const outros = S.d.pessoas.filter(p => p.nome !== S.d.eu.nome).map(p => p.nome);
   S.form = { k: 'acerto', o: Object.assign({ de: S.d.eu.nome, para: outros[0] || '', desc: '', valor: 0, data: S.d.hoje }, a || {}) };
@@ -1084,7 +1145,7 @@ function marcar(id) {
 
 /* ======================================================================= eventos */
 document.addEventListener('click', e => {
-  const t = e.target.closest('button,[data-edit],[data-fixo],[data-cat],[data-cxedit],[data-pes],[data-catedit],[data-reload],[data-go],a[data-novo],a[data-novofixo],a[data-movcx],[data-pinset],[data-pinoff],[data-pinlock],[data-publicar],[data-recarregar],[data-bioon],[data-biooff],[data-sair],[data-atualizarweb],[data-atalho],[data-senha],[data-share],[data-compart],[data-tema],[data-acerto],[data-acertoedit],[data-salvaracerto],[data-delacerto],[data-div],[data-dia],[data-novovenc],[data-novolanc],a[data-pref],a[data-per]');
+  const t = e.target.closest('button,[data-edit],[data-fixo],[data-cat],[data-cxedit],[data-pes],[data-catedit],[data-reload],[data-go],a[data-novo],a[data-novofixo],a[data-movcx],[data-pinset],[data-pinoff],[data-pinlock],[data-publicar],[data-recarregar],[data-bioon],[data-biooff],[data-sair],[data-atualizarweb],[data-atalho],[data-senha],[data-share],[data-compart],[data-tema],[data-acerto],[data-acertoedit],[data-salvaracerto],[data-delacerto],[data-div],[data-dia],[data-novovenc],[data-novolanc],a[data-pref],a[data-per],[data-contaver],[data-conta],[data-tipoconta],[data-salvarconta],[data-delconta],a[data-lancfat],[data-pagconta]');
   if (!t) return;
   const ds = t.dataset;
   if (ds.pay) { e.stopPropagation(); return marcar(ds.pay); }
@@ -1124,6 +1185,19 @@ document.addEventListener('click', e => {
     return call('apiPublicar').then(r => { toast(r.msg); setTimeout(() => recarregarApp(r.url), 1200); });
   }
   if (ds.dia) { S.diaSel = ds.dia; return render(); }
+  if (ds.contaver) return verConta(ds.contaver);
+  if (ds.conta === 'nova') return formConta();
+  if (ds.conta === 'editar') return formConta(S.d.contas.find(c => c.nome === ds.nome));
+  if (ds.tipoconta && S.form) { lerCampoConta(); S.form.o.tipo = ds.tipoconta; return drawConta(); }
+  if (ds.salvarconta) {
+    lerCampoConta(); const o = S.form.o;
+    if (!o.nome) return toast('Informe o nome', true);
+    if (o.tipo === 'Cartão de crédito' && !(+o.fechamento && +o.vencimento)) return toast('Informe os dias de fechamento e vencimento', true);
+    return call('apiConta', 'salvar', o, S.chave).then(d => { fechar(); aplicar(d); toast('Salvo ✓'); });
+  }
+  if (ds.delconta) { if (!confirm('Excluir esta conta? Os lançamentos continuam.')) return; return call('apiConta', 'excluir', { nome: S.form.o.antigo }, S.chave).then(d => { fechar(); aplicar(d); }); }
+  if (ds.lancfat) return call('apiConta', 'fatura', { nome: ds.lancfat, chave: ds.ch }, S.chave).then(d => { aplicar(d); verConta(ds.lancfat); toast('Fatura lançada nos Mensais ✓'); });
+  if (ds.pagconta && S.form) { const el = $('#fPag'); if (el) el.value = ds.pagconta; S.form.o.pag = ds.pagconta; t.parentNode.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === t)); return; }
   if (ds.novovenc) { const x = dt(ds.novovenc); return formFixo(null, { dia: x.getDate(), inicio: ds.novovenc.slice(0, 7) }); }
   if (ds.novolanc) return formLanc(null, { data: ds.novolanc, status: ds.novolanc <= S.d.hoje ? 'pago' : 'pendente' });
   if (ds.share === 'mes') { const txt = textoMes(); return abrir('<h3>Resumo do mês<button data-close="1">×</button></h3><pre style="white-space:pre-wrap;font:inherit;font-size:13px;background:var(--bg);border-radius:12px;padding:12px;margin:0">' + esc(txt) + '</pre>' + compartilharHtml(txt)); }
