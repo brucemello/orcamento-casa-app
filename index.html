@@ -190,6 +190,21 @@ nav .fab svg{width:28px;height:28px}
 .gsum button small{display:block;font-size:11px;color:var(--muted);font-weight:600}
 .gsum button b{font-size:14px}
 .gsum button.on{border-color:var(--g1);background:var(--g3)}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.cal .dw{font-size:11px;font-weight:700;color:var(--muted);text-align:center;padding:4px 0;text-transform:uppercase}
+.cal button{aspect-ratio:1/1;border:1px solid var(--line);background:var(--card);border-radius:12px;padding:4px 2px;display:flex;flex-direction:column;align-items:center;gap:2px;font:inherit;min-width:0}
+.cal button .n{font-size:14px;font-weight:700}
+.cal button .g{font-size:9.5px;color:var(--muted);font-weight:600;white-space:nowrap;overflow:hidden;max-width:100%}
+.cal button .dots{display:flex;gap:2px;height:7px}
+.cal button .dots i{width:6px;height:6px;border-radius:50%}
+.cal button.hoje{border-color:var(--g1)}
+.cal button.sel{background:var(--g1);border-color:var(--g1);color:#fff}
+.cal button.sel .g{color:rgba(255,255,255,.85)}
+.cal button.vazio{visibility:hidden}
+.kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
+.kpis div{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px}
+.kpis small{display:block;font-size:11px;color:var(--muted);font-weight:600}
+.kpis b{font-size:15px}
 .por{display:inline-block;font-size:10px;font-weight:800;padding:2px 7px;border-radius:999px;background:var(--g3);color:var(--g1);margin-left:4px;vertical-align:1px}
 .temas{display:flex;gap:10px;flex-wrap:wrap}
 .temas button{width:38px;height:38px;border-radius:50%;border:3px solid transparent}
@@ -308,7 +323,7 @@ nav .fab svg{width:28px;height:28px}
 <div class="sync" id="sync">Salvando…</div>
 
 <script src="config.js"></script>
-<script>window.VERSAO_WEB = 'e917930 · 07/12 07:28';</script>
+<script>window.VERSAO_WEB = 'bb4ce11 · 07/12 07:37';</script>
 <script src="api.js"></script>
 <script>
 /* ======================================================================= ícones */
@@ -353,7 +368,7 @@ const KTIPO = { Receita: 'rec', Despesa: 'desp', Guardar: 'cx', Resgatar: 'cx' }
 const PALETA = ['#16a34a', '#0891b2', '#2563eb', '#7c3aed', '#db2777', '#e5484d', '#ea580c', '#f59e0b', '#a16207', '#475569', '#059669', '#94a3b8'];
 const EMOJIS = ['🏠', '💡', '🛒', '🍽️', '🚗', '⛽', '💳', '🏐', '💊', '🎉', '✈️', '👪', '🐶', '👶', '🎓', '📱', '🛍️', '🎁', '☕', '💰', '📈', '🛟', '🐷', '📦'];
 
-let S = { abertos: {}, d: null, chave: null, tab: 'inicio', periodo: 'mes', filtro: 'todas', busca: '', oculto: false, form: null };
+let S = { abertos: {}, diaSel: '', d: null, chave: null, tab: 'inicio', periodo: 'mensal', filtro: 'todas', busca: '', oculto: false, form: null };
 const QUEM_CASA = 'Casa';
 const pessoasTodas = () => S.d.solo ? S.d.pessoas.filter(p => p.nome === S.d.solo).map(p => ({ nome: p.nome, cor: p.cor }))
   : S.d.pessoas.map(p => ({ nome: p.nome, cor: p.cor })).concat([{ nome: QUEM_CASA, cor: '#64748b' }]);
@@ -508,7 +523,7 @@ function vInicio() {
       }).join('') + (pend.length > 4 ? '<button class="chip" style="margin-top:8px" data-abrir="' + c.dia + '">' + (S.abertos[c.dia] ? 'mostrar menos' : '+ ' + (pend.length - 4) + ' pendentes') + '</button>' : '') + '</div>' : '<div class="okc">✓ tudo pago neste pagamento</div>') + '</div>';
   }).join('');
   else h += '<div class="empty" style="padding:14px 0 0">🎉 Tudo pago em ' + mesNome(d.chave, true) + '.</div>';
-  if (!d.prefs.comCartoes && r.cartoes) h += '<div class="note" style="margin:12px 0 0">💳 Compras no cartão este mês: <b class="money">' + brl(r.cartoes) + '</b> — fora dos totais (entram pela fatura). <a data-go="trans" data-f="g:cartao">ver</a></div>';
+  if (!d.prefs.comCartoes && r.cartoes) h += '<div class="note" style="margin:12px 0 0">💳 Compras no cartão este mês: <b class="money">' + brl(r.cartoes) + '</b> — fora dos totais (entram pela fatura). <a data-go="trans" data-per="dia">ver</a></div>';
   h += '</div></section>';
   // acertos e atividade
   const ac = (d.acertos && d.acertos.saldo) || [];
@@ -560,68 +575,125 @@ function vInicio() {
 
 const GRUPOS = [['conta', 'Contas do mês', '🧾'], ['cartao', 'Cartão', '💳'], ['avulso', 'Outros gastos', '💸'], ['receita', 'Receitas', '💰'], ['caixinha', 'Caixinhas', '🐷']];
 
-function vTrans() {
-  const d = S.d;
-  const per = (S.periodo === 'hist' && !d.prefs.passado) ? 'mes' : S.periodo;
-  const segs = '<div class="seg" style="margin-bottom:12px">' + [['mes', mesNome(d.chave).replace(/^./, c => c.toUpperCase())], ['pag', 'Pagamentos'], ['prox', 'Próximos']].concat(d.prefs.passado ? [['hist', 'Histórico']] : [])
-    .map(x => '<button class="' + (per === x[0] ? 'on tema' : '') + '" data-per="' + x[0] + '">' + x[1] + '</button>').join('') + '</div>';
-  if (per === 'hist') return '<section class="sec">' + segs + vHist() + '</section>';
-  const fonte = per === 'prox' ? d.proximos : d.lancamentos;
-  const f = S.filtro;
-  const soma = ls => ls.reduce((a, l) => a + l.valor, 0);
-  // busca primeiro (as somas dos filtros respeitam a busca)
-  let base = fonte.slice();
-  if (S.busca) { const q = norm(S.busca); base = base.filter(l => norm(l.desc + ' ' + l.cat + ' ' + l.quem + ' ' + l.pag + ' ' + l.cx + ' ' + l.por).indexOf(q) >= 0); }
-  const filtra = (ls, f) => {
-    if (f === 'pend') return ls.filter(l => l.status !== 'pago');
-    if (f === 'desp') return ls.filter(l => l.tipo === 'Despesa');
-    if (f.indexOf('g:') === 0) return ls.filter(l => l.grupo === f.slice(2));
-    if (f.indexOf('p:') === 0) return ls.filter(l => (l.quem || 'Casa') === f.slice(2));
-    if (f.indexOf('c:') === 0) return ls.filter(l => l.cat === f.slice(2) && l.tipo === 'Despesa');
-    return ls;
-  };
-  const ls = filtra(base, f);
-  let h = '<section class="sec">' + segs;
-  if (per === 'prox') h += '<div class="note">Pendentes atrasados + tudo de hoje até o fim de ' + mesNome(addMes(d.mesAtual, 1), true) + '. Próximo mês: receitas <b class="money">' + brl(d.resumoProx.receitas) + '</b> · despesas <b class="money">' + brl(d.resumoProx.despesas) + '</b></div>';
-  h += '<div class="search">' + ic('search').replace('<svg', '<svg style="width:18px;height:18px;color:var(--muted)"') + '<input id="busca" placeholder="Buscar…" value="' + esc(S.busca) + '"></div>';
-  // cartões de grupo com soma
-  h += '<div class="gsum">' + GRUPOS.filter(g => g[0] !== 'caixinha' || base.some(l => l.grupo === 'caixinha')).map(g => {
-    const it = base.filter(l => l.grupo === g[0]);
-    return '<button class="' + (f === 'g:' + g[0] ? 'on' : '') + '" data-f="g:' + g[0] + '"><small>' + g[2] + ' ' + g[1] + '</small><b class="num money ' + (g[0] === 'receita' ? 'v rec' : '') + '">' + brl(soma(it)) + '</b><small>' + it.length + ' · ' + it.filter(l => l.status !== 'pago').length + ' a pagar</small></button>';
-  }).join('') + '<button class="' + (f === 'pend' ? 'on' : '') + '" data-f="pend"><small>⏳ Pendentes</small><b class="num money">' + brl(soma(base.filter(l => l.status !== 'pago' && l.tipo !== 'Receita'))) + '</b><small>a pagar</small></button></div>';
-  // categorias com soma (despesas)
-  const cats = {};
-  base.filter(l => l.tipo === 'Despesa').forEach(l => { const c = l.cat || 'Outros'; cats[c] = (cats[c] || 0) + l.valor; });
-  const pessoas = pessoasTodas().map(p => p.nome);
-  h += '<div class="chips"><button class="chip' + (f === 'todas' ? ' on' : '') + '" data-f="todas">Todas · ' + base.length + '</button>' +
-    Object.keys(cats).sort((a, b) => cats[b] - cats[a]).map(c => '<button class="chip' + (f === 'c:' + c ? ' on' : '') + '" data-f="c:' + esc(c) + '">' + esc(catDe(c).icone + ' ' + c) + ' · <span class="money">' + brl(cats[c]).replace(/,\d\d$/, '') + '</span></button>').join('') +
-    (pessoas.length > 1 ? pessoas.map(p => '<button class="chip' + (f === 'p:' + p ? ' on' : '') + '" data-f="p:' + esc(p) + '">' + esc(p) + '</button>').join('') : '') + '</div>';
-  if (!ls.length) return h + '<div class="card empty" style="margin-top:14px"><div class="e">🔍</div>Nada por aqui.</div></section>';
-  const tot = ls.reduce((a, l) => a + (sinal(l) === '+' ? l.valor : -l.valor), 0);
-  const rotF = f === 'todas' ? 'Todos' : f === 'pend' ? 'Pendentes' : f.indexOf('g:') === 0 ? (GRUPOS.find(g => g[0] === f.slice(2)) || [0, ''])[1] : f.slice(2);
-  h += '<div class="dayh"><span>' + esc(rotF) + ' · ' + ls.length + '</span><span class="num money">' + brl(tot) + '</span></div>';
-  h += '<div style="display:flex;gap:8px;margin:-2px 0 6px"><button class="chip" data-share="mes">📤 Compartilhar resumo</button></div>';
-  if (per === 'pag') {
-    // por momento de pagamento (dia 3, dia 16…) — compras no cartão à parte
-    const semCartao = ls.filter(l => l.grupo !== 'cartao'), cartao = ls.filter(l => l.grupo === 'cartao');
-    ciclosDoMes(semCartao.length ? semCartao : ls.filter(() => false)).forEach(c => {
-      if (!c.itens.length) return;
-      h += '<div class="dayh" style="display:block;text-transform:none"><div style="display:flex;justify-content:space-between;color:var(--ink);font-size:15px"><span>' + (c.dia ? '💰 Pagamento dia ' + c.dia : 'Sem receita no mês') + '</span><span class="num">sobra <b class="money" style="color:' + (c.sobra < 0 ? 'var(--desp)' : 'var(--rec)') + '">' + brl(c.sobra) + '</b></span></div>' +
-        '<small class="num" style="font-weight:600">entra <span class="money">' + brl(c.receita) + '</span> · contas <span class="money">' + brl(c.contas) + '</span>' + (c.falta ? ' · falta pagar <span class="money" style="color:var(--desp)">' + brl(c.falta) + '</span>' : ' · tudo pago ✓') + '</small></div>' +
-        '<div class="card list">' + c.itens.slice().sort((a, b) => (a.tipo === 'Receita' ? -1 : 0) - (b.tipo === 'Receita' ? -1 : 0) || (a.data < b.data ? -1 : 1)).map(rowL).join('') + '</div>';
-    });
-    if (cartao.length) h += '<div class="dayh"><span>💳 Compras no cartão (vão para a fatura)</span><span class="num money">' + brl(soma(cartao)) + '</span></div><div class="card list">' + cartao.map(rowL).join('') + '</div>';
-    return h + '</section>';
-  }
+function filtroBusca(ls) {
+  if (!S.busca) return ls;
+  const q = norm(S.busca);
+  return ls.filter(l => norm(l.desc + ' ' + l.cat + ' ' + l.quem + ' ' + l.pag + ' ' + l.cx + ' ' + l.por).indexOf(q) >= 0);
+}
+const somaV = ls => ls.reduce((a, l) => a + l.valor, 0);
+const ehDiaDia = l => l.grupo === 'cartao' || l.grupo === 'avulso';
+const caixaBusca = () => '<div class="search" style="margin-top:12px">' + ic('search').replace('<svg', '<svg style="width:18px;height:18px;color:var(--muted)"') + '<input id="busca" placeholder="Buscar…" value="' + esc(S.busca) + '"></div>';
+
+/** lista agrupada por data (usada em Dia a dia e Próximos) */
+function listaPorData(ls, crescente) {
   const grupos = {};
   ls.forEach(l => { (grupos[l.data] = grupos[l.data] || []).push(l); });
-  const ordem = Object.keys(grupos).sort(); if (per !== 'prox') ordem.reverse();
-  ordem.forEach(k => {
+  const ordem = Object.keys(grupos).sort(); if (!crescente) ordem.reverse();
+  return ordem.map(k => {
     const x = dt(k), n = diasAte(k);
-    const rot = n === 0 ? 'Hoje' : n === -1 ? 'Ontem' : n === 1 ? 'Amanhã' : SEM[x.getDay()] + ', ' + String(x.getDate()).padStart(2, '0') + (per === 'prox' ? ' ' + MES[x.getMonth()] : '');
-    h += '<div class="dayh"><span>' + rot + '</span><span class="num money" style="font-weight:600">' + brl(grupos[k].reduce((a, l) => a + (sinal(l) === '+' ? l.valor : -l.valor), 0)) + '</span></div><div class="card list">' + grupos[k].map(rowL).join('') + '</div>';
+    const rot = n === 0 ? 'Hoje' : n === -1 ? 'Ontem' : n === 1 ? 'Amanhã' : SEM[x.getDay()] + ', ' + String(x.getDate()).padStart(2, '0') + ' ' + MES[x.getMonth()];
+    return '<div class="dayh"><span>' + rot + '</span><span class="num money" style="font-weight:600">' + brl(grupos[k].reduce((a, l) => a + (sinal(l) === '+' ? l.valor : -l.valor), 0)) + '</span></div><div class="card list">' + grupos[k].map(rowL).join('') + '</div>';
+  }).join('');
+}
+
+function vTrans() {
+  const d = S.d;
+  let per = S.periodo;
+  if (['mensal', 'dia', 'cal', 'prox', 'hist'].indexOf(per) < 0) per = S.periodo = 'mensal';
+  if (per === 'hist' && !d.prefs.passado) per = 'mensal';
+  const segs = '<div class="seg" style="margin-bottom:4px">' + [['mensal', '🧾 Mensais'], ['dia', '💳 Dia a dia'], ['cal', '📅 Calendário']]
+    .map(x => '<button class="' + (per === x[0] ? 'on tema' : '') + '" data-per="' + x[0] + '">' + x[1] + '</button>').join('') + '</div>';
+  let h = '<section class="sec">' + segs;
+  if (per === 'hist') return h + '<div class="dayh"><span>Histórico</span><a data-per="mensal" style="color:var(--g1);cursor:pointer">voltar</a></div>' + vHist() + '</section>';
+  if (per === 'prox') {
+    const ls = filtroBusca(d.proximos.filter(l => l.status !== 'pago'));
+    return h + '<div class="dayh"><span>Próximos (até o fim de ' + mesNome(addMes(d.mesAtual, 1), true) + ')</span><a data-per="mensal" style="color:var(--g1);cursor:pointer">voltar</a></div>' +
+      (ls.length ? listaPorData(ls, true) : '<div class="card empty">Nada pendente.</div>') + '</section>';
+  }
+  if (per === 'dia') return h + vDiaDia() + '</section>';
+  if (per === 'cal') return h + vCalendario() + '</section>';
+  return h + vMensais() + '</section>';
+}
+
+/* ---------- Mensais: contas com vencimento, por pagamento (dia 3, dia 16…) */
+function vMensais() {
+  const d = S.d, f = S.filtro;
+  const base = filtroBusca(d.lancamentos.filter(l => !ehDiaDia(l)));
+  const contas = base.filter(l => l.tipo !== 'Receita');
+  const pagas = contas.filter(l => l.status === 'pago'), falta = contas.filter(l => l.status !== 'pago');
+  let h = '<div class="kpis"><div><small>Contas do mês</small><b class="num money">' + brl(somaV(contas)) + '</b></div>' +
+    '<div><small>Já pagas</small><b class="num money" style="color:var(--rec)">' + brl(somaV(pagas)) + '</b></div>' +
+    '<div><small>Faltam</small><b class="num money" style="color:var(--desp)">' + brl(somaV(falta)) + '</b></div></div>';
+  h += caixaBusca();
+  h += '<div class="chips">' + [['todas', 'Todas'], ['pend', 'Faltam pagar · ' + falta.length], ['pagas', 'Pagas · ' + pagas.length]].map(x =>
+    '<button class="chip' + (f === x[0] ? ' on' : '') + '" data-f="' + x[0] + '">' + x[1] + '</button>').join('') +
+    '<button class="chip" data-share="mes">📤 Compartilhar</button><button class="chip" data-per="prox">Próximos meses</button>' + (d.prefs.passado ? '<button class="chip" data-per="hist">Histórico</button>' : '') + '</div>';
+  let ls = base;
+  if (f === 'pend') ls = ls.filter(l => l.status !== 'pago' || l.tipo === 'Receita');
+  else if (f === 'pagas') ls = ls.filter(l => l.status === 'pago');
+  if (!ls.length) return h + '<div class="card empty" style="margin-top:14px"><div class="e">🧾</div>Nenhuma conta aqui. Cadastre vencimentos em <b>Calendário</b> ou em Planejamento.</div>';
+  ciclosDoMes(ls).forEach(c => {
+    if (!c.itens.length) return;
+    h += '<div class="dayh" style="display:block;text-transform:none"><div style="display:flex;justify-content:space-between;color:var(--ink);font-size:15px"><span>' + (c.dia ? '💰 Pagamento dia ' + c.dia : 'Contas do mês') + '</span><span class="num">sobra <b class="money" style="color:' + (c.sobra < 0 ? 'var(--desp)' : 'var(--rec)') + '">' + brl(c.sobra) + '</b></span></div>' +
+      '<small class="num" style="font-weight:600">entra <span class="money">' + brl(c.receita) + '</span> · contas <span class="money">' + brl(c.contas) + '</span>' + (c.falta ? ' · falta <span class="money" style="color:var(--desp)">' + brl(c.falta) + '</span>' : ' · tudo pago ✓') + '</small></div>' +
+      '<div class="card list">' + c.itens.slice().sort((a, b) => (a.tipo === 'Receita' ? -1 : 0) - (b.tipo === 'Receita' ? -1 : 0) || (a.data < b.data ? -1 : 1)).map(rowL).join('') + '</div>';
   });
-  return h + '</section>';
+  return h;
+}
+
+/* ---------- Dia a dia: compras no cartão / Pix / dinheiro, com soma por cartão e categoria */
+function vDiaDia() {
+  const d = S.d, f = S.filtro;
+  const base = filtroBusca(d.lancamentos.filter(ehDiaDia));
+  const hoje = d.hoje, ini7 = (() => { const x = dt(hoje); x.setDate(x.getDate() - 6); return x; })();
+  const deHoje = base.filter(l => l.data === hoje), semana = base.filter(l => dt(l.data) >= ini7 && l.data <= hoje);
+  let h = '<div class="kpis"><div><small>Hoje</small><b class="num money">' + brl(somaV(deHoje)) + '</b></div>' +
+    '<div><small>Últimos 7 dias</small><b class="num money">' + brl(somaV(semana)) + '</b></div>' +
+    '<div><small>No mês</small><b class="num money">' + brl(somaV(base)) + '</b></div></div>';
+  if (!d.prefs.comCartoes) h += '<div class="note" style="margin:10px 0 0">As compras no cartão estão <b>fora dos totais</b> do mês (a fatura conta). <a data-pref="comCartoes">incluir</a></div>';
+  h += caixaBusca();
+  // por cartão / forma de pagamento
+  const formas = {};
+  base.forEach(l => { const k = l.pag || (l.grupo === 'cartao' ? 'Cartão' : 'Sem forma'); formas[k] = (formas[k] || 0) + l.valor; });
+  const cats = {};
+  base.forEach(l => { const c = l.cat || 'Outros'; cats[c] = (cats[c] || 0) + l.valor; });
+  const chip = (val, rot, v) => '<button class="chip' + (f === val ? ' on' : '') + '" data-f="' + esc(val) + '">' + rot + ' · <span class="money">' + brl(v).replace(/,\d\d$/, '') + '</span></button>';
+  h += '<div class="dayh" style="margin-top:14px"><span>Por cartão / forma</span></div><div class="chips" style="margin-top:0">' + chip('todas', 'Tudo', somaV(base)) +
+    Object.keys(formas).sort((a, b) => formas[b] - formas[a]).map(k => chip('f:' + k, '💳 ' + esc(k), formas[k])).join('') + '</div>';
+  h += '<div class="dayh"><span>Por categoria</span></div><div class="chips" style="margin-top:0">' +
+    Object.keys(cats).sort((a, b) => cats[b] - cats[a]).map(c => chip('c:' + c, esc(catDe(c).icone + ' ' + c), cats[c])).join('') + '</div>';
+  let ls = base;
+  if (f.indexOf('f:') === 0) ls = ls.filter(l => (l.pag || (l.grupo === 'cartao' ? 'Cartão' : 'Sem forma')) === f.slice(2));
+  else if (f.indexOf('c:') === 0) ls = ls.filter(l => (l.cat || 'Outros') === f.slice(2));
+  if (!ls.length) return h + '<div class="card empty" style="margin-top:14px"><div class="e">💳</div>Nenhuma compra do dia a dia ' + (f === 'todas' ? 'neste mês' : 'neste filtro') + '. Toque em <b>+</b> ou ligue o Apple Pay em Mais.</div>';
+  h += '<div class="dayh"><span>' + (f === 'todas' ? 'Compras' : esc(f.slice(2))) + ' · ' + ls.length + '</span><span class="num money">' + brl(somaV(ls)) + '</span></div>';
+  return h + listaPorData(ls, false);
+}
+
+/* ---------- Calendário: vencimentos e gastos de cada dia */
+function vCalendario() {
+  const d = S.d, ch = d.chave;
+  const y = +ch.slice(0, 4), m = +ch.slice(5, 7) - 1, nDias = new Date(y, m + 1, 0).getDate(), off = new Date(y, m, 1).getDay();
+  if (!S.diaSel || S.diaSel.slice(0, 7) !== ch) S.diaSel = ch === d.mesAtual ? d.hoje : ch + '-01';
+  const porDia = {};
+  d.lancamentos.forEach(l => { (porDia[l.data] = porDia[l.data] || []).push(l); });
+  let h = '<div class="cal" style="margin-top:12px">' + ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'].map(w => '<div class="dw">' + w + '</div>').join('');
+  for (let i = 0; i < off; i++) h += '<button class="vazio"></button>';
+  for (let dia = 1; dia <= nDias; dia++) {
+    const iso = ch + '-' + String(dia).padStart(2, '0'), ls = porDia[iso] || [];
+    const contas = ls.filter(l => !ehDiaDia(l) && l.tipo !== 'Receita'), rec = ls.filter(l => l.tipo === 'Receita'), dd = ls.filter(ehDiaDia);
+    const atras = contas.some(l => l.status !== 'pago' && iso < d.hoje), pend = contas.some(l => l.status !== 'pago');
+    const dots = (rec.length ? '<i style="background:var(--rec)"></i>' : '') + (contas.length ? '<i style="background:' + (atras ? 'var(--desp)' : pend ? 'var(--warn)' : 'var(--muted)') + '"></i>' : '') + (dd.length ? '<i style="background:var(--g1)"></i>' : '');
+    const gasto = somaV(contas.concat(dd));
+    h += '<button class="' + (iso === d.hoje ? 'hoje ' : '') + (iso === S.diaSel ? 'sel' : '') + '" data-dia="' + iso + '"><span class="n">' + dia + '</span><span class="dots">' + dots + '</span><span class="g num money">' + (gasto ? brl(gasto).replace('R$', '').replace(/,\d\d$/, '').trim() : '') + '</span></button>';
+  }
+  h += '</div><div style="display:flex;gap:12px;flex-wrap:wrap;font-size:11px;color:var(--muted);margin:10px 2px 0"><span><b style="color:var(--rec)">●</b> receita</span><span><b style="color:var(--warn)">●</b> conta a pagar</span><span><b style="color:var(--desp)">●</b> atrasada</span><span><b style="color:var(--muted)">●</b> conta paga</span><span><b style="color:var(--g1)">●</b> dia a dia</span></div>';
+  const sel = S.diaSel, x = dt(sel), ls = (porDia[sel] || []).slice().sort((a, b) => (a.tipo === 'Receita' ? -1 : 0) - (b.tipo === 'Receita' ? -1 : 0));
+  h += '<div class="dayh" style="margin-top:16px;text-transform:none"><span style="color:var(--ink);font-size:15px">' + SEM[x.getDay()].replace(/^./, c => c.toUpperCase()) + ', ' + x.getDate() + ' de ' + MESF[x.getMonth()] + '</span><span class="num money">' + (ls.length ? brl(ls.reduce((a, l) => a + (sinal(l) === '+' ? l.valor : -l.valor), 0)) : '') + '</span></div>';
+  h += ls.length ? '<div class="card list">' + ls.map(rowL).join('') + '</div>' : '<div class="card empty" style="padding:16px">Nada neste dia.</div>';
+  h += '<div style="display:flex;gap:8px;margin-top:10px"><button class="btn" style="margin:0;flex:1;font-size:14px;padding:12px" data-novovenc="' + sel + '">🗓️ Vencimento mensal</button>' +
+    '<button class="btn" style="margin:0;flex:1;font-size:14px;padding:12px;background:var(--card);color:var(--ink);border:1px solid var(--line)" data-novolanc="' + sel + '">+ Lançar neste dia</button></div>';
+  return h;
 }
 
 function vHist() {
@@ -1012,7 +1084,7 @@ function marcar(id) {
 
 /* ======================================================================= eventos */
 document.addEventListener('click', e => {
-  const t = e.target.closest('button,[data-edit],[data-fixo],[data-cat],[data-cxedit],[data-pes],[data-catedit],[data-reload],[data-go],a[data-novo],a[data-novofixo],a[data-movcx],[data-pinset],[data-pinoff],[data-pinlock],[data-publicar],[data-recarregar],[data-bioon],[data-biooff],[data-sair],[data-atualizarweb],[data-atalho],[data-senha],[data-share],[data-compart],[data-tema],[data-acerto],[data-acertoedit],[data-salvaracerto],[data-delacerto],[data-div]');
+  const t = e.target.closest('button,[data-edit],[data-fixo],[data-cat],[data-cxedit],[data-pes],[data-catedit],[data-reload],[data-go],a[data-novo],a[data-novofixo],a[data-movcx],[data-pinset],[data-pinoff],[data-pinlock],[data-publicar],[data-recarregar],[data-bioon],[data-biooff],[data-sair],[data-atualizarweb],[data-atalho],[data-senha],[data-share],[data-compart],[data-tema],[data-acerto],[data-acertoedit],[data-salvaracerto],[data-delacerto],[data-div],[data-dia],[data-novovenc],[data-novolanc],a[data-pref],a[data-per]');
   if (!t) return;
   const ds = t.dataset;
   if (ds.pay) { e.stopPropagation(); return marcar(ds.pay); }
@@ -1026,9 +1098,16 @@ document.addEventListener('click', e => {
     return call('apiPrefs', { [ds.pref]: v }, S.chave).then(d => { aplicar(d); toast(msg); });
   }
   if (ds.qpad) { S.d.prefs.quemPadrao = ds.qpad; render(); return call('apiPrefs', { quemPadrao: ds.qpad }, S.chave).then(aplicar); }
-  if (ds.per && !ds.go) { S.periodo = ds.per; return render(); }
+  if (ds.per && !ds.go) { S.periodo = ds.per; S.filtro = 'todas'; return render(); }
   if (ds.tab) { S.tab = ds.tab; if (ds.tab !== 'trans') { S.filtro = 'todas'; S.busca = ''; } render(); return window.scrollTo(0, 0); }
-  if (ds.go) { S.tab = ds.go; if (ds.f) S.filtro = ds.f; if (ds.per) { S.periodo = ds.per; S.filtro = 'pend'; } else if (ds.go === 'trans') S.periodo = 'mes'; render(); return window.scrollTo(0, 0); }
+  if (ds.go) {
+    S.tab = ds.go; S.filtro = 'todas';
+    if (ds.go === 'trans') {
+      S.periodo = ds.per || 'mensal';
+      if (ds.per === 'prox') S.periodo = 'prox';
+    }
+    render(); return window.scrollTo(0, 0);
+  }
   if (ds.f !== undefined && (t.classList.contains('chip') || t.closest('.gsum'))) { S.filtro = (ds.f === S.filtro && ds.f !== 'todas') ? 'todas' : ds.f; return render(); }
   if (ds.edit) return formLanc(S.d.lancamentos.concat(S.d.proximos).find(l => l.id === ds.edit));
   if (ds.fixo) return formFixo(S.d.fixos.find(f => f.id === ds.fixo));
@@ -1044,6 +1123,9 @@ document.addEventListener('click', e => {
     if (!confirm('Publicar a versão mais nova do código no link do app?')) return;
     return call('apiPublicar').then(r => { toast(r.msg); setTimeout(() => recarregarApp(r.url), 1200); });
   }
+  if (ds.dia) { S.diaSel = ds.dia; return render(); }
+  if (ds.novovenc) { const x = dt(ds.novovenc); return formFixo(null, { dia: x.getDate(), inicio: ds.novovenc.slice(0, 7) }); }
+  if (ds.novolanc) return formLanc(null, { data: ds.novolanc, status: ds.novolanc <= S.d.hoje ? 'pago' : 'pendente' });
   if (ds.share === 'mes') { const txt = textoMes(); return abrir('<h3>Resumo do mês<button data-close="1">×</button></h3><pre style="white-space:pre-wrap;font:inherit;font-size:13px;background:var(--bg);border-radius:12px;padding:12px;margin:0">' + esc(txt) + '</pre>' + compartilharHtml(txt)); }
   if (ds.compart) { const txt = ds.compart; if (navigator.share) navigator.share({ text: txt }).catch(() => { }); else { try { navigator.clipboard.writeText(txt); toast('Copiado ✓'); } catch (e) { prompt('Copie:', txt); } } return; }
   if (ds.div && S.form) { lerCampos(); S.form.o.dividir.com = ds.div; return drawLanc(!S.form.o.id); }
