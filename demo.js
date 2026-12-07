@@ -1153,7 +1153,7 @@ function rotear_(req) {
     apiPinStatus: apiPinStatus, apiPinEntrar: apiPinEntrar, apiPinDefinir: apiPinDefinir, apiPinBloquear: apiPinBloquear,
     apiBioRegistrar: apiBioRegistrar, apiBioEntrar: apiBioEntrar, apiBioRemover: apiBioRemover,
     apiPublicar: apiPublicar, apiSair: apiSair, apiAtalhoChave: apiAtalhoChave, apiAtalhoRemover: apiAtalhoRemover,
-    apiSenhaDefinir: apiSenhaDefinir, apiAcerto: apiAcerto, apiConta: apiConta
+    apiSenhaDefinir: apiSenhaDefinir, apiAcerto: apiAcerto, apiConta: apiConta, apiImportar: apiImportar
   };
   const fn = ACOES_[req.acao];
   if (!fn) throw new Error('Ação inválida');
@@ -1928,6 +1928,47 @@ function garantirGatilhoAlertas_() {
     if (!tem) ScriptApp.newTrigger('alertasDiarios').timeBased().everyDays(1).atHour(8).create();
     sp.setProperty('GATILHO_ALERTAS', 'ok');
   } catch (e) { console.warn('gatilho alertas: ' + e); }
+}
+
+// ---- src/app/Extrato.js
+/**
+ * Extrato.js — importa lançamentos de um extrato (OFX/CSV lido no aparelho).
+ * apiImportar(itens, op):
+ *   itens: [{ data:'yyyy-mm-dd', valor: 12.3, tipo:'Despesa'|'Receita', desc, fitid? }]
+ *   op: { conta?: nome da conta/cartão, gravar?: true }  — sem gravar = só prévia (duplicados e categorias)
+ * Duplicado = mesmo FITID já importado, ou mesmo tipo + mesmo valor com data a até 2 dias.
+ */
+function apiImportar(itens, op, chave) {
+  const email = exigirApp_();
+  op = op || {};
+  if (!Array.isArray(itens) || !itens.length) throw new Error('Nenhum lançamento no arquivo.');
+  if (itens.length > 1500) throw new Error('Arquivo grande demais (máx. 1500 lançamentos por vez).');
+  const base = lerBase_(), eu = pessoaDe_(base, email);
+  const fitids = {};
+  base.lanc.forEach(l => { const m = String(l.obs || '').match(/fitid:(\S+)/); if (m) fitids[m[1]] = 1; });
+  const prev = itens.map(x => {
+    const data = dataIso_(x.data), valor = Math.abs(num_(x.valor)), tipo = tipoNorm_(x.tipo) === TIPO.rec ? TIPO.rec : TIPO.desp;
+    const desc = nomeLoja_(String(x.desc || '').slice(0, 80));
+    if (!data || !valor) return { ok: false, motivo: 'linha inválida', desc: desc };
+    const fitid = String(x.fitid || '').replace(/\s/g, '').slice(0, 60);
+    const dup = (fitid && fitids[fitid]) || base.lanc.some(l => l.tipo === tipo && Math.abs(l.valor - valor) < 0.005 && Math.abs(l.data - data) <= 2 * 864e5);
+    return { ok: true, dup: !!dup, data: isoDe_(data), valor: valor, tipo: tipo, desc: desc, cat: categoriaPara_(desc, tipo), fitid: fitid };
+  });
+  if (!op.gravar) return { previa: prev };
+  const novos = prev.filter((p, i) => p.ok && (itens[i].incluir !== false) && (!p.dup || itens[i].incluir === true));
+  if (novos.length) comLock_(() => {
+    const agora = new Date(), sh = aba_(ABA.lanc);
+    const linhas = novos.map(p => linhaDe_('lanc', {
+      id: novoId_('L'), data: dataIso_(p.data), tipo: p.tipo, desc: p.desc, cat: p.cat, valor: p.valor,
+      quem: eu ? eu.nome : CASA, pag: op.conta || '', status: STATUS.pago, cx: '', fixo: '', parcela: '',
+      obs: p.fitid ? 'fitid:' + p.fitid : 'extrato', por: email, em: agora
+    }));
+    sh.getRange(sh.getLastRow() + 1, 1, linhas.length, COLS.lanc.length).setValues(linhas);
+    log_(email, 'app', 'importar', 'Lançamentos', '', 'extrato', linhas.length + ' lançamentos' + (op.conta ? ' (' + op.conta + ')' : ''));
+  });
+  const d = dadosMes_(chaveValida_(chave, prefs_()), email);
+  d.importados = novos.length;
+  return d;
 }
 
 /* demo-seed.js — dados fictícios do modo demonstração (casal Ana e Pedro), relativos ao mês atual. */

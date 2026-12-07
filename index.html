@@ -323,7 +323,7 @@ nav .fab svg{width:28px;height:28px}
 <div class="sync" id="sync">Salvando…</div>
 
 <script src="config.js"></script>
-<script>window.VERSAO_WEB = '0fb7dd5 · 07/12 07:55';</script>
+<script>window.VERSAO_WEB = '6767394 · 07/12 07:57';</script>
 <script src="api.js"></script>
 <script>
 /* ======================================================================= ícones */
@@ -769,6 +769,7 @@ function vMais() {
   let h = '<section class="sec"><h2>Caixinhas <a data-novo="cx">+ nova</a></h2><div class="card list">' + (d.caixinhas.map(c =>
     '<div class="row" data-cxedit="' + esc(c.nome) + '"><div class="cic" style="background:#f1eafe">' + esc(c.icone) + '</div><div class="nm"><div>' + esc(c.nome) + '</div><small class="num">' + (c.meta ? c.pct + '% da meta de <span class="money">' + brl(c.meta) + '</span>' : 'sem meta') + '</small>' +
     (c.meta ? '<div class="prog"><i style="width:' + c.pct + '%;background:var(--cx)"></i></div>' : '') + '</div><div class="v cx num money">' + brl(c.saldo) + '</div></div>').join('') || '<div class="empty">Nenhuma caixinha.</div>') + '</div></section>';
+  h += '<section class="sec"><h2>Importar</h2><div class="card list"><div class="row" data-importar="1"><span style="font-size:20px">📄</span><div class="nm"><div>Importar extrato ou fatura (OFX/CSV)</div><small>Do app/site do banco; ignora o que já foi lançado</small></div>' + ic('chev').replace('<svg', '<svg style="width:18px;height:18px;color:var(--muted)"') + '</div></div></section>';
   h += '<section class="sec"><h2>Contas e cartões <a data-conta="nova">+ nova</a></h2><div class="card list">' + ((d.contas || []).length ? d.contas.map(c =>
     '<div class="row" data-contaver="' + esc(c.nome) + '"><div class="cic" style="background:' + c.cor + '33">' + esc(c.icone) + '</div><div class="nm"><div>' + esc(c.nome) + '</div><small>' + esc(c.tipo) +
     (c.tipo === 'Cartão de crédito' ? ' · fecha dia ' + c.fechamento + ' · vence dia ' + c.vencimento : '') + '</small></div>' +
@@ -1025,6 +1026,94 @@ function atalhoHtml(chave) {
   return h;
 }
 
+/* ======================================================================= importar extrato (OFX / CSV) */
+function numBR(v) {
+  let t = String(v == null ? '' : v).replace(/[R$\s]/g, '');
+  const neg = /^\(.*\)$/.test(t) || /-/.test(t); t = t.replace(/[()\-+]/g, '');
+  if (/,\d{1,2}$/.test(t)) t = t.replace(/\./g, '').replace(',', '.'); else t = t.replace(/,/g, '');
+  const n = parseFloat(t); return isNaN(n) ? NaN : (neg ? -n : n);
+}
+function dataBR(v) {
+  const t = String(v || '').trim();
+  let m = t.match(/^(\d{4})-?(\d{2})-?(\d{2})/); if (m) return m[1] + '-' + m[2] + '-' + m[3];
+  m = t.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})/); if (m) return (m[3].length === 2 ? '20' + m[3] : m[3]) + '-' + m[2].padStart(2, '0') + '-' + m[1].padStart(2, '0');
+  return '';
+}
+function lerOFX(txt) {
+  const tag = (b, t) => { const m = b.match(new RegExp('<' + t + '>([^<\\r\\n]*)', 'i')); return m ? m[1].trim() : ''; };
+  const cartao = /CREDITCARDMSGSRSV1|CCSTMTRS/i.test(txt);
+  return txt.split(/<STMTTRN>/i).slice(1).map(b => {
+    const v = numBR(tag(b, 'TRNAMT').replace('.', ',').replace(/,(\d{3}),/, '$1,'));
+    return { data: dataBR(tag(b, 'DTPOSTED')), valor: Math.abs(v), tipo: v < 0 ? 'Despesa' : 'Receita', desc: tag(b, 'MEMO') || tag(b, 'NAME') || 'Lançamento', fitid: tag(b, 'FITID'), bruto: v };
+  }).filter(x => x.data && x.valor).map(x => (cartao && x.bruto > 0 && /pagamento|payment/i.test(x.desc)) ? Object.assign(x, { tipo: 'Receita' }) : x);
+}
+function lerCSV(txt) {
+  txt = txt.replace(/^﻿/, '');
+  const linhas = txt.split(/\r?\n/).filter(l => l.trim());
+  if (!linhas.length) return { itens: [], positivoEhGasto: false };
+  const sep = (linhas[0].match(/;/g) || []).length > (linhas[0].match(/,/g) || []).length ? ';' : (linhas[0].match(/\t/g) || []).length > 1 ? '\t' : ',';
+  const parse = l => { const out = []; let f = '', q = false; for (let i = 0; i < l.length; i++) { const c = l[i]; if (q) { if (c === '"') { if (l[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; } else if (c === '"') q = true; else if (c === sep) { out.push(f); f = ''; } else f += c; } out.push(f); return out.map(x => x.trim()); };
+  let rows = linhas.map(parse), cab = rows[0].map(x => norm(x));
+  const tem = re => cab.findIndex(c => re.test(c));
+  let iD = tem(/^data|date|dt\b/), iV = tem(/valor|amount|value|quantia/), iT = tem(/descri|title|titulo|historico|lancamento|estabelecimento|memo|identifica/);
+  const iDeb = tem(/debito|saida/), iCred = tem(/credito|entrada/);
+  if (iD < 0) { cab = []; iD = 0; iT = 1; iV = rows[0].length - 1; } else rows = rows.slice(1);   // sem cabeçalho: data, descrição, ..., valor
+  const positivoEhGasto = cab.indexOf('title') >= 0 && cab.indexOf('amount') >= 0;          // fatura Nubank: compras positivas
+  const itens = rows.map(r => {
+    let v = iV >= 0 ? numBR(r[iV]) : NaN;
+    if (isNaN(v) && (iDeb >= 0 || iCred >= 0)) { const db = numBR(r[iDeb]), cr = numBR(r[iCred]); v = !isNaN(db) && db ? -Math.abs(db) : (!isNaN(cr) ? Math.abs(cr) : NaN); }
+    return { data: dataBR(r[iD]), bruto: v, desc: (iT >= 0 ? r[iT] : '') || 'Lançamento' };
+  }).filter(x => x.data && !isNaN(x.bruto) && x.bruto);
+  return { itens: itens, positivoEhGasto: positivoEhGasto };
+}
+function aplicarSinal(itens, positivoEhGasto) {
+  return itens.map(x => Object.assign({}, x, { valor: Math.abs(x.bruto), tipo: (positivoEhGasto ? x.bruto > 0 : x.bruto < 0) ? 'Despesa' : 'Receita' }));
+}
+function formImportar() {
+  S.imp = { conta: '', itens: [], previa: null, inverter: false, ofx: false };
+  abrir('<h3>Importar extrato<button data-close="1">×</button></h3>' +
+    '<div class="note">Baixe o extrato ou a fatura no app/site do banco em <b>OFX</b> (melhor) ou <b>CSV</b> e escolha o arquivo aqui. O arquivo é lido no próprio celular; o que já estiver lançado aparece como <b>duplicado</b> e fica de fora.</div>' +
+    ((S.d.contas || []).length ? '<div class="f"><label>De qual conta ou cartão?</label><div class="pills">' + S.d.contas.map(c => '<button data-impconta="' + esc(c.nome) + '">' + esc(c.icone + ' ' + c.nome) + '</button>').join('') + '</div></div>' : '') +
+    '<label class="btn" style="display:block;text-align:center;cursor:pointer">📄 Escolher arquivo<input type="file" id="fExtrato" accept=".ofx,.qfx,.csv,.txt,text/csv,application/x-ofx" hidden></label><div id="impPrev"></div>');
+}
+function desenharPrevia() {
+  const im = S.imp, p = im.previa || [];
+  const ok = p.filter(x => x.ok), novos = ok.filter((x, i) => im.marcar[i]);
+  let h = '<div class="dayh" style="margin-top:14px"><span>' + ok.length + ' no arquivo · ' + ok.filter(x => x.dup).length + ' duplicados</span><span class="num money">' + brl(novos.reduce((a, x) => a + (x.tipo === 'Receita' ? x.valor : -x.valor), 0)) + '</span></div>';
+  if (!im.ofx) h += '<div class="sw" style="border-top:0;padding-top:0"><div><b>Valores positivos são gastos</b><small>Ligue para fatura de cartão (ex.: CSV da fatura Nubank)</small></div><button class="tog' + (im.inverter ? ' on' : '') + '" data-impinv="1"></button></div>';
+  h += '<div class="card list" style="max-height:50vh;overflow:auto">' + p.map((x, i) => !x.ok ? '' :
+    '<div class="row" data-impmarca="' + i + '" style="' + (im.marcar[i] ? '' : 'opacity:.45') + '"><button class="chk' + (im.marcar[i] ? ' on' : '') + '" data-impmarca="' + i + '">' + ic('check', 3) + '</button><div class="nm"><div>' + esc(x.desc) + (x.dup ? ' <span class="por" style="background:#fdecec;color:var(--desp)">duplicado</span>' : '') + '</div><small>' + x.data.slice(8) + '/' + x.data.slice(5, 7) + ' · ' + esc(x.cat) + '</small></div>' +
+    '<div class="v num ' + (x.tipo === 'Receita' ? 'rec' : 'desp') + ' money">' + (x.tipo === 'Receita' ? '+' : '−') + ' ' + brl(x.valor) + '</div></div>').join('') + '</div>';
+  h += '<button class="btn" data-impgravar="1"' + (novos.length ? '' : ' disabled') + '>Importar ' + novos.length + ' lançamento' + (novos.length === 1 ? '' : 's') + '</button>';
+  $('#impPrev').innerHTML = h;
+}
+function previaImportar() {
+  const im = S.imp;
+  const itens = im.ofx ? im.itens : aplicarSinal(im.itens, im.inverter);
+  im.enviar = itens;
+  $('#impPrev').innerHTML = '<div class="empty">Conferindo duplicados…</div>';
+  call('apiImportar', itens.map(x => ({ data: x.data, valor: x.valor, tipo: x.tipo, desc: x.desc, fitid: x.fitid || '' })), {}, S.chave).then(r => {
+    im.previa = r.previa; im.marcar = r.previa.map(x => x.ok && !x.dup && !/pagamento (recebido|de fatura|fatura)|pgto fatura/i.test(x.desc)); desenharPrevia();
+  });
+}
+document.addEventListener('change', e => {
+  if (e.target.id !== 'fExtrato' || !e.target.files[0] || !S.imp) return;
+  const f = e.target.files[0], fr = new FileReader();
+  fr.onload = () => {
+    let txt = String(fr.result || '');
+    if (/�/.test(txt.slice(0, 2000))) { const fr2 = new FileReader(); fr2.onload = () => processar(String(fr2.result)); fr2.readAsText(f, 'ISO-8859-1'); return; }
+    processar(txt);
+  };
+  const processar = txt => {
+    const im = S.imp;
+    if (/<OFX>|OFXHEADER|<STMTTRN>/i.test(txt)) { im.ofx = true; im.itens = lerOFX(txt); }
+    else { const r = lerCSV(txt); im.ofx = false; im.itens = r.itens; im.inverter = r.positivoEhGasto; }
+    if (!im.itens.length) { $('#impPrev').innerHTML = '<div class="note" style="margin-top:12px">Não encontrei lançamentos nesse arquivo. Me mande um exemplo do formato (pode apagar valores) que eu ajusto a leitura.</div>'; return; }
+    previaImportar();
+  };
+  fr.readAsText(f, 'UTF-8');
+});
+
 const TIPOS_CONTA = [['Conta corrente', '🏦'], ['Cartão de crédito', '💳'], ['Dinheiro', '💵'], ['Investimento', '📈']];
 function verConta(nome) {
   const c = S.d.contas.find(x => x.nome === nome); if (!c) return;
@@ -1154,7 +1243,7 @@ function marcar(id) {
 
 /* ======================================================================= eventos */
 document.addEventListener('click', e => {
-  const t = e.target.closest('button,[data-edit],[data-fixo],[data-cat],[data-cxedit],[data-pes],[data-catedit],[data-reload],[data-go],a[data-novo],a[data-novofixo],a[data-movcx],[data-pinset],[data-pinoff],[data-pinlock],[data-publicar],[data-recarregar],[data-bioon],[data-biooff],[data-sair],[data-atualizarweb],[data-atalho],[data-senha],[data-share],[data-compart],[data-tema],[data-acerto],[data-acertoedit],[data-salvaracerto],[data-delacerto],[data-div],[data-dia],[data-novovenc],[data-novolanc],a[data-pref],a[data-per],[data-contaver],[data-conta],[data-tipoconta],[data-salvarconta],[data-delconta],a[data-lancfat],[data-pagconta],[data-abrir]');
+  const t = e.target.closest('button,[data-edit],[data-fixo],[data-cat],[data-cxedit],[data-pes],[data-catedit],[data-reload],[data-go],a[data-novo],a[data-novofixo],a[data-movcx],[data-pinset],[data-pinoff],[data-pinlock],[data-publicar],[data-recarregar],[data-bioon],[data-biooff],[data-sair],[data-atualizarweb],[data-atalho],[data-senha],[data-share],[data-compart],[data-tema],[data-acerto],[data-acertoedit],[data-salvaracerto],[data-delacerto],[data-div],[data-dia],[data-novovenc],[data-novolanc],a[data-pref],a[data-per],[data-contaver],[data-conta],[data-tipoconta],[data-salvarconta],[data-delconta],a[data-lancfat],[data-pagconta],[data-abrir],[data-importar],[data-impconta],[data-impinv],[data-impmarca],[data-impgravar]');
   if (!t) return;
   const ds = t.dataset;
   if (ds.pay) { e.stopPropagation(); return marcar(ds.pay); }
@@ -1194,6 +1283,14 @@ document.addEventListener('click', e => {
     return call('apiPublicar').then(r => { toast(r.msg); setTimeout(() => recarregarApp(r.url), 1200); });
   }
   if (ds.dia) { S.diaSel = ds.dia; return render(); }
+  if (ds.importar) return formImportar();
+  if (ds.impconta && S.imp) { S.imp.conta = S.imp.conta === ds.impconta ? '' : ds.impconta; t.parentNode.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.impconta === S.imp.conta)); return; }
+  if (ds.impinv && S.imp) { S.imp.inverter = !S.imp.inverter; return previaImportar(); }
+  if (ds.impmarca !== undefined && S.imp) { e.stopPropagation(); const i = +ds.impmarca; S.imp.marcar[i] = !S.imp.marcar[i]; return desenharPrevia(); }
+  if (ds.impgravar && S.imp) {
+    const im = S.imp, itens = im.enviar.map((x, i) => ({ data: x.data, valor: x.valor, tipo: x.tipo, desc: x.desc, fitid: x.fitid || '', incluir: !!im.marcar[i] }));
+    return call('apiImportar', itens, { gravar: true, conta: im.conta }, S.chave).then(d => { fechar(); aplicar(d); toast(d.importados + ' lançamento(s) importado(s) ✓'); S.imp = null; });
+  }
   if (ds.contaver) return verConta(ds.contaver);
   if (ds.conta === 'nova') return formConta();
   if (ds.conta === 'editar') return formConta(S.d.contas.find(c => c.nome === ds.nome));
