@@ -974,6 +974,22 @@ function urlDoApp_() {
   try { return ScriptApp.getService().getUrl() || ''; } catch (e) { return ''; }
 }
 
+/**
+ * Compra dividida: quem pagou (o.quem; "Casa" = quem está lançando) fica com um acerto a receber
+ * da outra pessoa. Ex.: Pedro pagou o mercado R$ 300 dividido → "Bruce deve para Pedro R$ 150".
+ */
+function dividirCompra_(o, email, soValidar) {
+  const base = lerBase_(), eu = pessoaDe_(base, email);
+  const pagador = (!o.quem || o.quem === CASA) ? (eu ? eu.nome : '') : o.quem;
+  const outro = String(o.dividir.com || '');
+  if (!pagador || !outro || norm_(pagador) === norm_(outro)) throw new Error('Escolha com quem dividir (outra pessoa, não quem pagou).');
+  const total = Math.abs(num_(o.valor));
+  const parte = Math.abs(num_(o.dividir.parte)) || r2_(total / 2);
+  if (parte > total) throw new Error('A parte dividida é maior que o valor da compra.');
+  if (soValidar) return;
+  salvarAcerto_({ de: outro, para: pagador, valor: parte, data: o.data, desc: (String(o.desc || '').trim() || o.cat || 'Compra') + ' (dividido)' }, email);
+}
+
 /** Avisa por e-mail as outras pessoas que ligaram "Avisar quando alguém pagar". */
 function avisarPagamento_(l, email) {
   try {
@@ -1004,7 +1020,12 @@ function apiMarcar(id, pago, chave) {
 function apiSalvar(tipo, o, chave) {
   const email = exigirApp_();
   o = o || {};
-  if (tipo === 'lanc') salvarLanc_(o, email, 'app');
+  if (tipo === 'lanc') {
+    const div = o.dividir && o.dividir.com;
+    if (div) dividirCompra_(o, email, true);   // valida antes de gravar
+    salvarLanc_(o, email, 'app');
+    if (div) dividirCompra_(o, email);
+  }
   else if (tipo === 'fixo') salvarFixo_(o, email, 'app');
   else if (tipo === 'cat') salvarCadastro_('cat', o, email);
   else if (tipo === 'cx') salvarCadastro_('cx', o, email);

@@ -308,7 +308,7 @@ nav .fab svg{width:28px;height:28px}
 <div class="sync" id="sync">Salvando…</div>
 
 <script src="config.js"></script>
-<script>window.VERSAO_WEB = 'a7cbea1 · 07/12 07:20';</script>
+<script>window.VERSAO_WEB = 'e917930 · 07/12 07:28';</script>
 <script src="api.js"></script>
 <script>
 /* ======================================================================= ícones */
@@ -762,6 +762,18 @@ function drawLanc(novo) {
   if (k !== 'cx') h += '<div class="f"><label>Categoria</label><div class="catgrid">' + cats.map(c => '<button class="' + (o.cat === c.nome ? 'on' : '') + '" data-set="cat" data-v="' + esc(c.nome) + '"><span>' + esc(c.icone) + '</span>' + esc(c.nome) + '</button>').join('') + '</div></div>';
   h += '<div class="two"><div class="f"><label>Data</label><input type="date" id="fData" value="' + esc(o.data) + '"></div>' +
     '<div class="f"><label>Pagamento</label><input id="fPag" list="dlPag" value="' + esc(o.pag) + '" placeholder="Pix, cartão…"><datalist id="dlPag">' + pags.map(x => '<option value="' + esc(x) + '">').join('') + '</datalist></div></div>';
+  // dividir compra com outra pessoa (vira acerto)
+  const pagador = (!o.quem || o.quem === 'Casa') ? d.eu.nome : o.quem;
+  const outrosDiv = d.pessoas.map(p => p.nome).filter(n => n !== pagador);
+  if (k === 'desp' && outrosDiv.length) {
+    h += '<div class="sw"><div><b>Dividir com outra pessoa</b><small>A parte dela vira um acerto (quem não pagou deve para quem pagou)</small></div><button class="tog' + (o.dividir ? ' on' : '') + '" data-tog="dividir"></button></div>';
+    if (o.dividir) {
+      const parte = o.dividir.parte || Math.round((o.valor || 0) * 50) / 100;
+      h += '<div class="f"><label>Com quem</label><div class="pills">' + outrosDiv.map(n => '<button class="' + (o.dividir.com === n ? 'on' : '') + '" data-div="' + esc(n) + '">' + esc(n) + '</button>').join('') + '</div></div>' +
+        '<div class="f"><label>Parte de ' + esc(o.dividir.com || 'outra pessoa') + ' (padrão: metade)</label><input class="num" id="fParte" inputmode="numeric" value="' + brl(parte) + '"></div>' +
+        '<div class="note" style="margin-top:-6px">🤝 ' + esc(o.dividir.com || '…') + ' vai ficar devendo <b class="money" id="divPrev">' + brl(parte) + '</b> para ' + esc(pagador) + '.</div>';
+    }
+  }
   h += '<div class="sw"><div><b>' + (k === 'rec' ? 'Já recebido' : k === 'cx' ? 'Já feito' : 'Já pago') + '</b><small>Desligado = fica em "próximos lançamentos"</small></div><button class="tog' + (o.status === 'pago' ? ' on' : '') + '" data-tog="status"></button></div>';
   if (novo) {
     h += '<div class="sw"><div><b>Repetir todo mês</b><small>Vira um fixo: entra sozinho nos próximos meses</small></div><button class="tog' + (o.repetir ? ' on' : '') + '" data-tog="repetir"></button></div>';
@@ -771,6 +783,13 @@ function drawLanc(novo) {
   if (!novo) h += compartilharHtml(textoLanc(Object.assign({}, S.d.lancamentos.concat(S.d.proximos).find(x => x.id === o.id) || o))) + '<button class="btn ghost" data-del="lanc" style="margin-top:10px">Excluir lançamento</button>';
   abrir(h);
   ligarValor('#fValor', 'valor');
+  const fp = $('#fParte');
+  if (fp) {
+    if (!o.dividir.parte) o.dividir.parte = Math.round((o.valor || 0) * 50) / 100;
+    fp.addEventListener('input', () => { const c = parseInt(fp.value.replace(/\D/g, '') || '0', 10); o.dividir.parte = c / 100; o.dividir.manual = true; fp.value = brl(c / 100); const p = $('#divPrev'); if (p) p.textContent = brl(c / 100); });
+    // se mudar o valor da compra e a parte não foi editada à mão, segue a metade
+    $('#fValor').addEventListener('input', () => { if (!o.dividir || o.dividir.manual) return; o.dividir.parte = Math.round((o.valor || 0) * 50) / 100; fp.value = brl(o.dividir.parte); const p = $('#divPrev'); if (p) p.textContent = brl(o.dividir.parte); });
+  }
 }
 
 function ligarValor(sel, campo) {
@@ -966,7 +985,8 @@ function salvar(k) {
   if ((k === 'cat' || k === 'cx' || k === 'pes') && !o.nome) return toast('Informe o nome', true);
   if (k === 'pes' && o.email && !String(o.email).split(/[,;\s]+/).filter(String).every(e => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e))) return toast('E-mail inválido', true);
   const btn = document.querySelector('[data-save]'); if (btn) btn.disabled = true;
-  const msg = { lanc: o.id ? 'Salvo ✓' : 'Lançamento adicionado ✓', fixo: 'Fixo salvo ✓', cat: 'Categoria salva ✓', cx: 'Caixinha salva ✓', pes: o.email ? 'Salvo e planilha compartilhada ✓' : 'Pessoa salva ✓' }[k];
+  if (k === 'lanc' && o.dividir && !o.dividir.com) return toast('Escolha com quem dividir', true);
+  const msg = { lanc: o.dividir ? 'Lançado e dividido ✓ (veja em Acertos)' : o.id ? 'Salvo ✓' : 'Lançamento adicionado ✓', fixo: 'Fixo salvo ✓', cat: 'Categoria salva ✓', cx: 'Caixinha salva ✓', pes: o.email ? 'Salvo e planilha compartilhada ✓' : 'Pessoa salva ✓' }[k];
   const novoConvite = k === 'pes' && o.email && !(S.d.pessoas.find(p => p.nome === o.antigo) || {}).email;
   call('apiSalvar', k, o, S.chave).then(d => {
     fechar(); aplicar(d); toast(msg);
@@ -992,7 +1012,7 @@ function marcar(id) {
 
 /* ======================================================================= eventos */
 document.addEventListener('click', e => {
-  const t = e.target.closest('button,[data-edit],[data-fixo],[data-cat],[data-cxedit],[data-pes],[data-catedit],[data-reload],[data-go],a[data-novo],a[data-novofixo],a[data-movcx],[data-pinset],[data-pinoff],[data-pinlock],[data-publicar],[data-recarregar],[data-bioon],[data-biooff],[data-sair],[data-atualizarweb],[data-atalho],[data-senha],[data-share],[data-compart],[data-tema],[data-acerto],[data-acertoedit],[data-salvaracerto],[data-delacerto]');
+  const t = e.target.closest('button,[data-edit],[data-fixo],[data-cat],[data-cxedit],[data-pes],[data-catedit],[data-reload],[data-go],a[data-novo],a[data-novofixo],a[data-movcx],[data-pinset],[data-pinoff],[data-pinlock],[data-publicar],[data-recarregar],[data-bioon],[data-biooff],[data-sair],[data-atualizarweb],[data-atalho],[data-senha],[data-share],[data-compart],[data-tema],[data-acerto],[data-acertoedit],[data-salvaracerto],[data-delacerto],[data-div]');
   if (!t) return;
   const ds = t.dataset;
   if (ds.pay) { e.stopPropagation(); return marcar(ds.pay); }
@@ -1026,6 +1046,7 @@ document.addEventListener('click', e => {
   }
   if (ds.share === 'mes') { const txt = textoMes(); return abrir('<h3>Resumo do mês<button data-close="1">×</button></h3><pre style="white-space:pre-wrap;font:inherit;font-size:13px;background:var(--bg);border-radius:12px;padding:12px;margin:0">' + esc(txt) + '</pre>' + compartilharHtml(txt)); }
   if (ds.compart) { const txt = ds.compart; if (navigator.share) navigator.share({ text: txt }).catch(() => { }); else { try { navigator.clipboard.writeText(txt); toast('Copiado ✓'); } catch (e) { prompt('Copie:', txt); } } return; }
+  if (ds.div && S.form) { lerCampos(); S.form.o.dividir.com = ds.div; return drawLanc(!S.form.o.id); }
   if (ds.tema) { S.d.prefs.tema = ds.tema; aplicarTema(ds.tema); render(); return call('apiPrefs', { tema: ds.tema }, S.chave).then(aplicar); }
   if (ds.acerto === 'novo') return formAcerto();
   if (ds.acerto === 'pago' || ds.acerto === 'reabrir') return call('apiAcerto', ds.acerto, { id: ds.id }, S.chave).then(d => { aplicar(d); toast(ds.acerto === 'pago' ? 'Acertado ✓' : 'Reaberto'); });
@@ -1080,11 +1101,22 @@ document.addEventListener('click', e => {
   if (ds.settipo) { lerCampos(); o.tipo = ds.settipo; return formCat(null, o); }
   if (ds.set) {
     o[ds.set] = ds.v;
+    if (ds.set === 'quem' && S.form.k === 'lanc' && o.dividir) {
+      lerCampos();
+      const pag = (!o.quem || o.quem === 'Casa') ? S.d.eu.nome : o.quem;
+      if (o.dividir.com === pag) o.dividir.com = S.d.pessoas.map(p => p.nome).filter(n => n !== pag)[0] || '';
+      return drawLanc(!o.id);
+    }
     t.parentNode.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === t));
     return;
   }
   if (ds.tog) {
     lerCampos();
+    if (ds.tog === 'dividir') {
+      if (o.dividir) o.dividir = null;
+      else { const pag = (!o.quem || o.quem === 'Casa') ? S.d.eu.nome : o.quem; o.dividir = { com: S.d.pessoas.map(p => p.nome).filter(n => n !== pag)[0] || '', parte: 0 }; }
+      return drawLanc(!o.id);
+    }
     if (ds.tog === 'status') o.status = o.status === 'pago' ? 'pendente' : 'pago';
     else o[ds.tog] = !o[ds.tog];
     if (ds.tog === 'repetir') return drawLanc(!o.id);
