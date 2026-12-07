@@ -227,7 +227,7 @@ const CASA = 'Casa'; // "quem" para despesas da casa (conjuntas)
 const COLS = {
   lanc: ['ID', 'Data', 'Tipo', 'Descrição', 'Categoria', 'Valor', 'Quem', 'Pagamento', 'Status', 'Caixinha', 'Fixo', 'Parcela', 'Obs', 'Atualizado por', 'Atualizado em'],
   fixos: ['ID', 'Tipo', 'Descrição', 'Categoria', 'Valor', 'Dia', 'Quem', 'Pagamento', 'Caixinha', 'Início', 'Parcelas', 'Ativo'],
-  cat: ['Categoria', 'Tipo', 'Ícone', 'Cor', 'Limite mensal'],
+  cat: ['Categoria', 'Tipo', 'Ícone', 'Cor', 'Limite mensal', 'Dentro de'],
   cx: ['Caixinha', 'Ícone', 'Meta', 'Saldo inicial'],
   pes: ['Nome', 'E-mail', 'WhatsApp', 'Cor', 'Foto'],
   log: ['Quando', 'Quem', 'Origem', 'Ação', 'Tabela', 'ID', 'Descrição', 'Detalhe']
@@ -236,7 +236,7 @@ const COLS = {
 const CAMPOS = {
   lanc: ['id', 'data', 'tipo', 'desc', 'cat', 'valor', 'quem', 'pag', 'status', 'cx', 'fixo', 'parcela', 'obs', 'por', 'em'],
   fixos: ['id', 'tipo', 'desc', 'cat', 'valor', 'dia', 'quem', 'pag', 'cx', 'inicio', 'parcelas', 'ativo'],
-  cat: ['nome', 'tipo', 'icone', 'cor', 'limite'],
+  cat: ['nome', 'tipo', 'icone', 'cor', 'limite', 'pai'],
   cx: ['nome', 'icone', 'meta', 'inicial'],
   pes: ['nome', 'email', 'tel', 'cor', 'foto']
 };
@@ -311,8 +311,14 @@ function lerBase_() {
   const cat = ler('cat').filter(c => String(c.nome).trim()).map(c => {
     c.nome = String(c.nome).trim(); c.tipo = tipoNorm_(c.tipo) === TIPO.rec ? TIPO.rec : TIPO.desp;
     c.limite = num_(c.limite); c.icone = String(c.icone || '•'); c.cor = String(c.cor || '#94a3b8');
+    c.pai = String(c.pai || '').trim(); if (norm_(c.pai) === norm_(c.nome)) c.pai = '';
     return c;
   });
+  // subcategoria só vale se o pai existe e é de primeiro nível; ordena pai seguido dos filhos
+  const topo = {}; cat.forEach(c => { if (!c.pai) topo[norm_(c.nome)] = c.nome; });
+  cat.forEach(c => { c.pai = c.pai && topo[norm_(c.pai)] ? topo[norm_(c.pai)] : ''; });
+  const ordCat = []; cat.filter(c => !c.pai).forEach(p => { ordCat.push(p); cat.filter(c => c.pai === p.nome).forEach(c => ordCat.push(c)); });
+  cat.length = 0; ordCat.forEach(c => cat.push(c));
   const cx = ler('cx').filter(c => String(c.nome).trim()).map(c => {
     c.nome = String(c.nome).trim(); c.meta = num_(c.meta); c.inicial = num_(c.inicial); c.icone = String(c.icone || '🐷');
     return c;
@@ -364,17 +370,23 @@ function resumoMes_(base, chave) {
   base.cat.forEach(c => { mapaCat[c.nome] = c; });
   const porCat = {};
   de(TIPO.desp).forEach(l => {
-    const nome = l.cat || 'Outros';
+    const sub = l.cat || 'Outros', nome = catTopo_(base, sub);
     if (!porCat[nome]) {
       const c = mapaCat[nome] || {};
-      porCat[nome] = { nome: nome, icone: c.icone || '📦', cor: c.cor || '#94a3b8', limite: c.limite || 0, valor: 0, pago: 0 };
+      porCat[nome] = { nome: nome, icone: c.icone || '📦', cor: c.cor || '#94a3b8', limite: c.limite || 0, valor: 0, pago: 0, subs: [] };
     }
     porCat[nome].valor += l.valor;
     if (l.status === 'pago') porCat[nome].pago += l.valor;
+    if (sub !== nome) {
+      let s = porCat[nome].subs.find(x => x.nome === sub);
+      if (!s) porCat[nome].subs.push(s = { nome: sub, icone: (mapaCat[sub] || {}).icone || '•', valor: 0 });
+      s.valor = r2_(s.valor + l.valor);
+    }
   });
+  Object.keys(porCat).forEach(k => porCat[k].subs.sort((a, b) => b.valor - a.valor));
   // categorias com limite aparecem mesmo sem gasto (para o planejamento)
-  base.cat.filter(c => c.tipo === TIPO.desp && c.limite && !porCat[c.nome]).forEach(c => {
-    porCat[c.nome] = { nome: c.nome, icone: c.icone, cor: c.cor, limite: c.limite, valor: 0, pago: 0 };
+  base.cat.filter(c => c.tipo === TIPO.desp && c.limite && !c.pai && !porCat[c.nome]).forEach(c => {
+    porCat[c.nome] = { nome: c.nome, icone: c.icone, cor: c.cor, limite: c.limite, valor: 0, pago: 0, subs: [] };
   });
 
   const porQuem = {};
@@ -398,6 +410,12 @@ function resumoMes_(base, chave) {
 }
 
 /** Saldo de cada caixinha (só conta o que está Pago). */
+/** Categoria de primeiro nível (a própria, ou o pai se for subcategoria). */
+function catTopo_(base, nome) {
+  const c = base.cat.find(x => x.nome === nome) || base.cat.find(x => norm_(x.nome) === norm_(nome));
+  return c ? (c.pai || c.nome) : nome;
+}
+
 function caixinhas_(base) {
   return base.cx.map(c => {
     const mov = base.lanc.filter(l => l.cx && norm_(l.cx) === norm_(c.nome) && l.status === 'pago');
@@ -961,7 +979,7 @@ function dadosMes_(chave, email) {
     relatorio: relatorio_(base, chave < hoje ? chave : hoje, 12),
     serie: serie_(baseRes, p.passado ? chave : (chave < prox ? prox : chave), p.passado ? 12 : 2),
     caixinhas: caixinhas_(base),
-    categorias: base.cat.map(c => ({ nome: c.nome, tipo: c.tipo, icone: c.icone, cor: c.cor, limite: c.limite })),
+    categorias: base.cat.map(c => ({ nome: c.nome, tipo: c.tipo, icone: c.icone, cor: c.cor, limite: c.limite, pai: c.pai })),
     pessoas: base.pes.map(x => ({ nome: x.nome, email: x.email, tel: x.tel, cor: x.cor, foto: x.foto })),
     pin: travaAtiva_(),
     temPin: pinAtivo_(),
@@ -1057,6 +1075,18 @@ function apiExcluir(tipo, id, chave) {
   return dadosMes_(chaveValida_(chave, prefs_()), email);
 }
 
+/** "Dentro de": só uma categoria de primeiro nível, do mesmo tipo, e que não tenha filhas próprias. */
+function paiValido_(o, nome) {
+  const pai = String(o.pai || '').trim();
+  if (!pai || norm_(pai) === norm_(nome)) return '';
+  const base = lerBase_(), p = base.cat.find(c => norm_(c.nome) === norm_(pai));
+  if (!p) throw new Error('Categoria "' + pai + '" não existe.');
+  if (p.pai) throw new Error('"' + pai + '" já é uma subcategoria. Escolha uma categoria principal.');
+  const antigo = String(o.antigo || nome);
+  if (base.cat.some(c => norm_(c.pai) === norm_(antigo))) throw new Error('"' + antigo + '" tem subcategorias; não pode ficar dentro de outra.');
+  return p.nome;
+}
+
 /** Categoria/caixinha: chave é o nome. Renomear atualiza lançamentos e fixos. */
 function salvarCadastro_(tab, o, email) {
   comLock_(() => {
@@ -1064,7 +1094,7 @@ function salvarCadastro_(tab, o, email) {
     if (!nome) throw new Error('Informe o nome.');
     const antigo = String(o.antigo || '').trim();
     const linha = tab === 'cat'
-      ? { nome: nome, tipo: o.tipo === TIPO.rec ? TIPO.rec : TIPO.desp, icone: o.icone || '•', cor: o.cor || '#94a3b8', limite: num_(o.limite) || '' }
+      ? { nome: nome, tipo: o.tipo === TIPO.rec ? TIPO.rec : TIPO.desp, icone: o.icone || '•', cor: o.cor || '#94a3b8', limite: num_(o.limite) || '', pai: paiValido_(o, nome) }
       : { nome: nome, icone: o.icone || '🐷', meta: num_(o.meta) || '', inicial: num_(o.inicial) || 0 };
     if (antigo && norm_(antigo) !== norm_(nome)) {
       apagarLinha_(tab, antigo);
@@ -1075,6 +1105,11 @@ function salvarCadastro_(tab, o, email) {
       });
     }
     gravar_(tab, linha, 'nome');
+    if (tab === 'cat') {
+      const sh = aba_(ABA.cat);
+      if (!sh.getRange(1, 6).getValue()) sh.getRange(1, 6).setValue(COLS.cat[5]);
+      if (antigo && norm_(antigo) !== norm_(nome)) linhas_(sh, COLS.cat.length).forEach((r, i) => { if (norm_(r[5]) === norm_(antigo)) sh.getRange(i + 2, 6).setValue(nome); });
+    }
     log_(email, 'app', antigo ? 'editado' : 'salvo', ABA[tab], nome, nome, antigo && antigo !== nome ? 'antes: ' + antigo : '');
   });
 }
@@ -2000,7 +2035,7 @@ function relatorio_(base, mesRef, n) {
   base.cat.forEach(c => { info[c.nome] = c; });
   const porCat = {};
   base.lanc.filter(l => l.tipo === TIPO.desp && m6.indexOf(l.chave) >= 0).forEach(l => {
-    const c = l.cat || 'Outros';
+    const c = catTopo_(base, l.cat || 'Outros');
     porCat[c] = porCat[c] || m6.map(() => 0);
     porCat[c][m6.indexOf(l.chave)] += l.valor;
   });
@@ -2048,10 +2083,12 @@ function semearDemo_() {
   // gastos do dia a dia (só até hoje)
   const d = (ch, dia) => ch + '-' + ('0' + dia).slice(-2);
   // a demo finge estar pelo menos no meio do mês, para ter o que mostrar
+  gravar_('cat', { nome: 'Restaurantes', tipo: 'Despesa', icone: '🍽️', cor: '#db2777', limite: '', pai: 'Lazer' }, 'nome');
+  gravar_('cat', { nome: 'Delivery', tipo: 'Despesa', icone: '🛵', cor: '#db2777', limite: '', pai: 'Lazer' }, 'nome');
   const hojeDia = Math.max(new Date().getDate(), 16);
   const varios = [
     [7, 'Supermercado', 'Mercado', 412.35, 'Ana'], [21, 'Supermercado', 'Mercado', 368.9, 'Pedro'], [14, 'Feira', 'Mercado', 86.5, 'Ana'],
-    [3, 'iFood', 'Lazer', 78.9, 'Pedro'], [19, 'Cinema', 'Lazer', 64, 'Ana'], [26, 'Restaurante', 'Lazer', 142, 'Casa'],
+    [3, 'iFood', 'Delivery', 78.9, 'Pedro'], [19, 'Cinema', 'Lazer', 64, 'Ana'], [26, 'Restaurante', 'Restaurantes', 142, 'Casa'],
     [9, 'Uber', 'Transporte', 32.4, 'Ana'], [17, 'Combustível', 'Transporte', 210, 'Pedro'], [24, 'Farmácia', 'Saúde e esporte', 58.7, 'Ana'],
     [12, 'Padaria', 'Dia a dia', 23.5, 'Pedro'], [28, 'Presente aniversário', 'Compras', 150, 'Ana']
   ];

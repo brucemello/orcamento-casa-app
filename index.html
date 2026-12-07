@@ -323,7 +323,7 @@ nav .fab svg{width:28px;height:28px}
 <div class="sync" id="sync">Salvando…</div>
 
 <script src="config.js"></script>
-<script>window.VERSAO_WEB = '5e35c2d · 07/12 07:58';</script>
+<script>window.VERSAO_WEB = '635ac69 · 07/12 08:01';</script>
 <script src="api.js"></script>
 <script>
 /* ======================================================================= ícones */
@@ -733,7 +733,8 @@ function vPlano() {
     const pct = c.limite ? Math.round(c.valor / c.limite * 100) : 0, cor = !c.limite ? c.cor : pct > 100 ? 'var(--desp)' : pct > 85 ? 'var(--warn)' : 'var(--rec)';
     return '<div class="row" data-cat="' + esc(c.nome) + '"><div class="cic" style="background:' + c.cor + '22">' + esc(c.icone) + '</div><div class="nm"><div>' + esc(c.nome) + '</div>' +
       '<small class="num"><span class="money">' + brl(c.valor) + '</span>' + (c.limite ? ' de <span class="money">' + brl(c.limite) + '</span> · ' + (c.limite - c.valor >= 0 ? 'resta <span class="money">' + brl(c.limite - c.valor) + '</span>' : '<b style="color:var(--desp)">estourou <span class="money">' + brl(c.valor - c.limite) + '</span></b>') : ' · toque para definir limite') + '</small>' +
-      '<div class="prog"><i style="width:' + (c.limite ? Math.min(100, pct) : 100) + '%;background:' + cor + ';' + (c.limite ? '' : 'opacity:.35') + '"></i></div></div></div>';
+      '<div class="prog"><i style="width:' + (c.limite ? Math.min(100, pct) : 100) + '%;background:' + cor + ';' + (c.limite ? '' : 'opacity:.35') + '"></i></div>' +
+      ((c.subs || []).length ? '<small class="num" style="display:block;margin-top:6px">' + c.subs.map(x => esc(x.icone + ' ' + x.nome) + ' <span class="money">' + brl(x.valor) + '</span>').join(' · ') + '</small>' : '') + '</div></div>';
   }).join('');
   h += '</div></section>';
   // por pessoa
@@ -821,7 +822,7 @@ function vMais() {
   h += '<section class="sec"><h2>Pessoas <a data-novo="pes">+ adicionar</a></h2>' + (d.solo ? '<div class="note">Modo só você: o app mostra apenas as suas receitas e despesas. Quando quiser incluir outra pessoa, coloque o e-mail dela aqui.</div>' : '') + '<div class="card list">' + d.pessoas.map(p =>
     '<div class="row" data-pes="' + esc(p.nome) + '"><div class="avatar" style="background:' + p.cor + ';color:#fff;' + bgFoto(p.nome) + '">' + esc(p.nome.charAt(0)) + '</div><div class="nm"><div>' + esc(p.nome) + (p.email.indexOf(d.eu.email) >= 0 ? ' <small style="display:inline;color:var(--muted)">(você)</small>' : '') + '</div><small>' + esc(p.email || 'sem e-mail — toque para convidar') + '</small></div>' + ic('chev').replace('<svg', '<svg style="width:18px;height:18px;color:var(--muted)"') + '</div>').join('') + '</div></section>';
   h += '<section class="sec"><h2>Categorias <a data-novo="cat">+ nova</a></h2><div class="card list">' + d.categorias.map(c =>
-    '<div class="row" data-catedit="' + esc(c.nome) + '"><div class="cic" style="background:' + c.cor + '22">' + esc(c.icone) + '</div><div class="nm"><div>' + esc(c.nome) + '</div><small>' + c.tipo + (c.limite ? ' · limite <span class="money">' + brl(c.limite) + '</span>' : '') + '</small></div><span style="width:12px;height:12px;border-radius:50%;background:' + c.cor + '"></span></div>').join('') + '</div></section>';
+    '<div class="row" data-catedit="' + esc(c.nome) + '"' + (c.pai ? ' style="padding-left:34px"' : '') + '><div class="cic" style="background:' + c.cor + '22">' + esc(c.icone) + '</div><div class="nm"><div>' + esc(c.nome) + '</div><small>' + (c.pai ? 'dentro de ' + esc(c.pai) : c.tipo) + (c.limite ? ' · limite <span class="money">' + brl(c.limite) + '</span>' : '') + '</small></div><span style="width:12px;height:12px;border-radius:50%;background:' + c.cor + '"></span></div>').join('') + '</div></section>';
   h += '<section class="sec"><h2>Preferências</h2><div class="card pad">' +
     '<div class="f" style="margin:0 0 6px"><label>Cor do app</label><div class="temas">' + [['indigo', '#4f46e5,#7c3aed'], ['oceano', '#0369a1,#06b6d4'], ['grafite', '#18181b,#52525b'], ['rosa', '#be185d,#f43f5e'], ['laranja', '#c2410c,#f59e0b'], ['verde', '#0b8a4a,#13a85c']].map(t =>
       '<button class="' + ((d.prefs.tema || 'indigo') === t[0] ? 'on' : '') + '" data-tema="' + t[0] + '" style="background:linear-gradient(160deg,' + t[1] + ')" aria-label="' + t[0] + '"></button>').join('') + '</div></div>' +
@@ -890,7 +891,7 @@ function drawLanc(novo) {
     h += '<div class="f"><label>Caixinha</label><div class="pills">' + d.caixinhas.map(c => '<button class="' + (o.cx === c.nome ? 'on' : '') + '" data-set="cx" data-v="' + esc(c.nome) + '">' + esc(c.icone + ' ' + c.nome) + '</button>').join('') + '</div></div>';
   }
   h += '<div class="f"><label>Descrição</label><input id="fDesc" list="dlDesc" value="' + esc(o.desc) + '" placeholder="' + (k === 'rec' ? 'Ex.: Salário, freela…' : k === 'cx' ? 'Opcional' : 'Ex.: Mercado, conta de luz…') + '"><datalist id="dlDesc">' + descs.map(x => '<option value="' + esc(x) + '">').join('') + '</datalist></div>';
-  if (k !== 'cx') h += '<div class="f"><label>Categoria</label><div class="catgrid">' + cats.map(c => '<button class="' + (o.cat === c.nome ? 'on' : '') + '" data-set="cat" data-v="' + esc(c.nome) + '"><span>' + esc(c.icone) + '</span>' + esc(c.nome) + '</button>').join('') + '</div></div>';
+  if (k !== 'cx') h += catPicker(o, cats);
   h += '<div class="two"><div class="f"><label>Data</label><input type="date" id="fData" value="' + esc(o.data) + '"></div>' +
     '<div class="f"><label>Pagamento</label><input id="fPag" list="dlPag" value="' + esc(o.pag) + '" placeholder="Pix, cartão…"><datalist id="dlPag">' + pags.map(x => '<option value="' + esc(x) + '">').join('') + '</datalist></div></div>';
   if ((d.contas || []).length) h += '<div class="pills" style="margin:-6px 0 14px">' + d.contas.map(c => '<button class="' + (o.pag === c.nome ? 'on' : '') + '" data-pagconta="' + esc(c.nome) + '">' + esc(c.icone + ' ' + c.nome) + '</button>').join('') + '</div>';
@@ -959,7 +960,7 @@ function drawFixo(novo) {
   h += whomPicker(o, 'De quem é?');
   h += '<div class="f"><label>Descrição</label><input id="fDesc" value="' + esc(o.desc) + '" placeholder="' + (k === 'rec' ? 'Ex.: Salário Bruce' : 'Ex.: Condomínio') + '"></div>';
   if (k === 'cx') h += '<div class="f"><label>Caixinha</label><div class="pills">' + d.caixinhas.map(c => '<button class="' + (o.cx === c.nome ? 'on' : '') + '" data-set="cx" data-v="' + esc(c.nome) + '">' + esc(c.icone + ' ' + c.nome) + '</button>').join('') + '</div></div>';
-  else h += '<div class="f"><label>Categoria</label><div class="catgrid">' + cats.map(c => '<button class="' + (o.cat === c.nome ? 'on' : '') + '" data-set="cat" data-v="' + esc(c.nome) + '"><span>' + esc(c.icone) + '</span>' + esc(c.nome) + '</button>').join('') + '</div></div>';
+  else h += catPicker(o, cats);
   h += '<div class="two"><div class="f"><label>' + (o.util ? 'Dia útil nº' : 'Todo dia') + '</label><input id="fDia" type="number" min="1" max="31" inputmode="numeric" value="' + esc(o.dia) + '"></div>' +
     '<div class="f"><label>Começa em</label><input id="fInicio" type="month" value="' + esc(o.inicio) + '"></div></div>';
   h += '<div class="two"><div class="f"><label>Parcelas</label><input id="fParc" inputmode="numeric" value="' + esc(o.parcelas || '') + '" placeholder="sem fim"></div>' +
@@ -971,8 +972,17 @@ function drawFixo(novo) {
   abrir(h); ligarValor('#fValor', 'valor');
 }
 
+/* categorias principais na grade; ao escolher uma que tem subcategorias, aparecem as subs */
+function catPicker(o, cats) {
+  const cat = cats.find(c => c.nome === o.cat), topo = cat ? (cat.pai || cat.nome) : o.cat;
+  const subs = cats.filter(c => c.pai && c.pai === topo);
+  let h = '<div class="f"><label>Categoria</label><div class="catgrid">' + cats.filter(c => !c.pai).map(c => '<button class="' + (topo === c.nome ? 'on' : '') + '" data-set="cat" data-v="' + esc(c.nome) + '"><span>' + esc(c.icone) + '</span>' + esc(c.nome) + '</button>').join('') + '</div>';
+  if (subs.length) h += '<div class="pills" style="margin-top:8px"><button class="' + (o.cat === topo ? 'on' : '') + '" data-set="cat" data-v="' + esc(topo) + '">Geral</button>' + subs.map(c => '<button class="' + (o.cat === c.nome ? 'on' : '') + '" data-set="cat" data-v="' + esc(c.nome) + '">' + esc(c.icone + ' ' + c.nome) + '</button>').join('') + '</div>';
+  return h + '</div>';
+}
+
 function formCat(c, estado) {
-  S.form = { k: 'cat', o: estado || Object.assign({ nome: '', tipo: 'Despesa', icone: '📦', cor: PALETA[0], limite: 0 }, c || {}, { antigo: c ? c.nome : '' }) };
+  S.form = { k: 'cat', o: estado || Object.assign({ nome: '', tipo: 'Despesa', icone: '📦', cor: PALETA[0], limite: 0, pai: '' }, c || {}, { antigo: c ? c.nome : '' }) };
   const o = S.form.o;
   c = o.antigo ? o : null;
   let h = '<h3>' + (c ? 'Categoria' : 'Nova categoria') + '<button data-close="1">×</button></h3>';
@@ -980,7 +990,11 @@ function formCat(c, estado) {
   h += '<div class="two"><div class="f"><label>Nome</label><input id="fNome" value="' + esc(o.nome) + '"></div><div class="f"><label>Ícone</label><input id="fIcone" value="' + esc(o.icone) + '" maxlength="4"></div></div>';
   h += '<div class="emojis">' + EMOJIS.map(e => '<button data-emoji="' + e + '">' + e + '</button>').join('') + '</div>';
   h += '<div class="f" style="margin-top:14px"><label>Cor</label><div class="cores">' + PALETA.map(p => '<button class="' + (o.cor === p ? 'on' : '') + '" style="background:' + p + '" data-set="cor" data-v="' + p + '"></button>').join('') + '</div></div>';
-  if (o.tipo === 'Despesa') h += '<div class="f"><label>Limite mensal (orçamento)</label><input class="num" id="fLimite" inputmode="numeric" value="' + brl(o.limite) + '"></div>';
+  const temFilhas = o.antigo && S.d.categorias.some(x => x.pai === o.antigo);
+  const pais = S.d.categorias.filter(x => !x.pai && x.tipo === o.tipo && x.nome !== o.antigo);
+  if (temFilhas) h += '<div class="note">Subcategorias: ' + S.d.categorias.filter(x => x.pai === o.antigo).map(x => esc(x.icone + ' ' + x.nome)).join(', ') + '. Os gastos delas somam aqui.</div>';
+  else if (pais.length) h += '<div class="f"><label>É uma subcategoria de…</label><div class="pills"><button class="' + (!o.pai ? 'on' : '') + '" data-set="pai" data-v="">Não (principal)</button>' + pais.map(x => '<button class="' + (o.pai === x.nome ? 'on' : '') + '" data-set="pai" data-v="' + esc(x.nome) + '">' + esc(x.icone + ' ' + x.nome) + '</button>').join('') + '</div></div>';
+  if (o.tipo === 'Despesa' && !o.pai) h += '<div class="f"><label>Limite mensal (orçamento)</label><input class="num" id="fLimite" inputmode="numeric" value="' + brl(o.limite) + '"></div>';
   h += '<button class="btn" data-save="cat">Salvar</button>' + (c ? '<button class="btn ghost" data-del="cat" style="margin-top:10px">Excluir categoria</button>' : '');
   abrir(h); ligarValor('#fLimite', 'limite');
 }
@@ -1396,6 +1410,8 @@ document.addEventListener('click', e => {
   if (ds.settipo) { lerCampos(); o.tipo = ds.settipo; return formCat(null, o); }
   if (ds.set) {
     o[ds.set] = ds.v;
+    if (ds.set === 'cat' && (S.form.k === 'lanc' || S.form.k === 'fixo')) { lerCampos(); return S.form.k === 'lanc' ? drawLanc(!o.id) : drawFixo(!o.id); }
+    if (ds.set === 'pai' && S.form.k === 'cat') { lerCampos(); if (o.pai) o.limite = 0; return formCat(null, o); }
     if (ds.set === 'quem' && S.form.k === 'lanc' && o.dividir) {
       lerCampos();
       const pag = (!o.quem || o.quem === 'Casa') ? S.d.eu.nome : o.quem;
