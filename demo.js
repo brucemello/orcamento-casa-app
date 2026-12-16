@@ -210,7 +210,8 @@ function cfg_(k) {
  *  Lançamentos  1 linha por receita/despesa: ID | Data | Tipo | Descrição | Categoria | Valor | Quem |
  *               Pagamento | Status | Caixinha | Fixo | Parcela | Obs | Atualizado por | Atualizado em
  *  Fixos        cadastro de salários e contas que se repetem todo mês (ou parcelados)
- *               "Por diária" = sim: o Valor é o preço de 1 diária e o mês soma Diárias × Valor (ex.: creche do pet)
+ *               "Diária extra" = preço de 1 diária avulsa (ex.: creche R$ 460 + R$ 105 por pernoite):
+ *               o lançamento do mês vale Valor + Diárias × Diária extra
  *  Categorias   nome, tipo, ícone, cor e limite mensal (orçamento)
  *  Caixinhas    reservas/metas: saldo = saldo inicial + guardado − resgatado
  *  Pessoas      quem usa (nome, e-mail, WhatsApp): o e-mail libera o acesso ao app
@@ -227,7 +228,7 @@ const CASA = 'Casa'; // "quem" para despesas da casa (conjuntas)
 
 const COLS = {
   lanc: ['ID', 'Data', 'Tipo', 'Descrição', 'Categoria', 'Valor', 'Quem', 'Pagamento', 'Status', 'Caixinha', 'Fixo', 'Parcela', 'Obs', 'Atualizado por', 'Atualizado em', 'Diárias'],
-  fixos: ['ID', 'Tipo', 'Descrição', 'Categoria', 'Valor', 'Dia', 'Quem', 'Pagamento', 'Caixinha', 'Início', 'Parcelas', 'Ativo', 'Por diária'],
+  fixos: ['ID', 'Tipo', 'Descrição', 'Categoria', 'Valor', 'Dia', 'Quem', 'Pagamento', 'Caixinha', 'Início', 'Parcelas', 'Ativo', 'Diária extra'],
   cat: ['Categoria', 'Tipo', 'Ícone', 'Cor', 'Limite mensal', 'Dentro de'],
   cx: ['Caixinha', 'Ícone', 'Meta', 'Saldo inicial'],
   pes: ['Nome', 'E-mail', 'WhatsApp', 'Cor', 'Foto'],
@@ -307,7 +308,7 @@ function lerBase_() {
     f.util = /util/.test(norm_(f.dia)); // "3 útil" = 3º dia útil
     f.tipo = tipoNorm_(f.tipo); f.valor = num_(f.valor); f.dia = Math.min(31, Math.max(1, parseInt(f.dia, 10) || 1));
     f.inicio = chaveDe_(f.inicio); f.parcelas = +f.parcelas || 0; f.ativo = simNao_(f.ativo);
-    f.diaria = f.diaria === true || /^(sim|s|true|1|x)$/.test(norm_(f.diaria));
+    f.diaria = Math.abs(num_(f.diaria)); // preço da diária extra (0 = não tem)
     ['id', 'desc', 'cat', 'quem', 'pag', 'cx'].forEach(k => { f[k] = String(f[k] == null ? '' : f[k]).trim(); });
     return f;
   });
@@ -517,7 +518,7 @@ function lancParaLinha_(o, quem) {
   const tipo = tipoNorm_(o.tipo);
   const valor = Math.abs(num_(o.valor));
   const qtd = (o.qtd === '' || o.qtd == null) ? '' : Math.max(0, parseInt(o.qtd, 10) || 0);
-  if (!valor && qtd === '') throw new Error('Informe o valor.');
+  if (!valor) throw new Error('Informe o valor.');
   const desc = String(o.desc || '').trim() || (o.cat || o.cx || tipo);
   const data = paraData_(o.data) || (/^\d{4}-\d{2}-\d{2}$/.test(String(o.data)) ? dataIso_(o.data) : new Date());
   const ehCx = tipo === TIPO.guardar || tipo === TIPO.resgatar;
@@ -534,8 +535,6 @@ function lancParaLinha_(o, quem) {
 function salvarLanc_(o, quem, origem) {
   return comLock_(() => {
     const l = lancParaLinha_(o, quem);
-    const fd = l.fixo ? lerBase_().fixos.filter(f => f.id === l.fixo && f.diaria)[0] : null;
-    if (fd) { l.qtd = l.qtd === '' ? 0 : l.qtd; l.valor = r2_(l.qtd * fd.valor); }
     if (o.repetir && !l.fixo) {
       const ch = chaveMes_(l.data);
       const f = {
@@ -588,7 +587,7 @@ function salvarFixo_(o, quem, origem) {
       dia: Math.min(31, Math.max(1, parseInt(o.dia, 10) || 1)) + (o.util ? ' útil' : ''), quem: o.quem || CASA, pag: o.pag || '',
       cx: ehCx ? (o.cx || 'Reserva de segurança') : '',
       inicio: dataDoMes_(chaveDe_(o.inicio) || mesAtual_()), parcelas: +o.parcelas || '', ativo: o.ativo !== false,
-      diaria: o.diaria ? 'Sim' : ''
+      diaria: Math.abs(num_(o.diaria)) || ''
     };
     if (!f.desc) throw new Error('Informe a descrição.');
     const acao = gravar_('fixos', f);
@@ -596,14 +595,14 @@ function salvarFixo_(o, quem, origem) {
       const base = lerBase_(), hoje = mesAtual_(), sh = aba_(ABA.lanc);
       base.lanc.filter(l => l.fixo === f.id && l.status === 'pendente' && l.chave >= hoje).forEach(l => {
         if (!f.ativo) { sh.getRange(l.row, 6).setValue(0); return; }
-        // por diária: o valor do mês é diárias × preço (vira diária com 0 e soma a partir daí)
-        const qtd = f.diaria ? (l.qtd == null ? 0 : l.qtd) : '';
-        sh.getRange(l.row, 3, 1, 6).setValues([[f.tipo, f.desc, f.cat, f.diaria ? r2_(qtd * f.valor) : f.valor, f.quem, f.pag]]);
+        // diária extra: valor do mês = fixo + diárias × preço da diária
+        const qtd = f.diaria ? (l.qtd || 0) : '';
+        sh.getRange(l.row, 3, 1, 6).setValues([[f.tipo, f.desc, f.cat, r2_(f.valor + (qtd || 0) * (f.diaria || 0)), f.quem, f.pag]]);
         sh.getRange(l.row, 10).setValue(f.cx);
         sh.getRange(l.row, 16).setValue(qtd);
       });
     }
-    log_(quem, origem, acao, 'Fixos', f.id, f.desc, brl_(f.valor) + (f.diaria ? ' por diária' : '') + ' dia ' + f.dia + (f.ativo ? '' : ' (inativo)'));
+    log_(quem, origem, acao, 'Fixos', f.id, f.desc, brl_(f.valor) + (f.diaria ? ' + diária ' + brl_(f.diaria) : '') + ' dia ' + f.dia + (f.ativo ? '' : ' (inativo)'));
     return f.id;
   });
 }
@@ -638,7 +637,7 @@ function garantirMes_(chave, quem) {
       if (!base.lanc.some(l => l.fixo === f.id && l.chave === chave)) {
         novos.push(linhaDe_('lanc', {
           id: novoId_('L'), data: dataDoMes_(chave, diaDoFixo_(f, chave)), tipo: f.tipo, desc: f.desc, cat: f.cat,
-          valor: f.diaria ? 0 : f.valor, quem: f.quem, pag: f.pag, status: STATUS.pendente, cx: f.cx, fixo: f.id,
+          valor: f.valor, quem: f.quem, pag: f.pag, status: STATUS.pendente, cx: f.cx, fixo: f.id,
           parcela: f.parcelas ? p + '/' + f.parcelas : '', obs: '', por: quem || 'automático', em: agora, qtd: f.diaria ? 0 : ''
         }));
       }
@@ -654,32 +653,31 @@ function garantirMes_(chave, quem) {
   });
 }
 
-/* ------------------------------------------------------------------ diárias (ex.: creche do pet) */
+/* ------------------------------------------------------------------ diárias extras (ex.: creche do pet) */
 
-/** Preço de 1 diária de um lançamento (do fixo "por diária"; sem fixo, valor ÷ diárias). 0 = não é por diária. */
+/** Preço da diária extra de um lançamento (vem do fixo). 0 = não tem diária extra. */
 function precoDiaria_(base, l) {
   const f = l.fixo ? base.fixos.filter(x => x.id === l.fixo)[0] : null;
-  if (f && f.diaria) return f.valor;
-  return l.qtd ? r2_(l.valor / l.qtd) : 0;
+  return f && f.diaria ? f.diaria : 0;
 }
 
 /**
- * Soma (delta, ex.: +1) ou define (qtd) as diárias de um lançamento; o valor vira diárias × preço.
- * Devolve { l, qtd, preco, valor }.
+ * Soma (delta, ex.: +1) ou define (qtd) as diárias extras de um lançamento.
+ * Cada diária soma (ou tira) o preço da diária no valor do mês. Devolve { l, qtd, preco, valor }.
  */
 function definirDiarias_(id, o, quem, origem) {
   return comLock_(() => {
     const base = lerBase_(), l = base.lanc.filter(x => x.id === id)[0];
     if (!l) throw new Error('Lançamento não encontrado.');
     const preco = precoDiaria_(base, l);
-    if (!preco) throw new Error('"' + l.desc + '" não é cobrado por diária. Ligue "Cobrar por diária" no fixo.');
+    if (!preco) throw new Error('"' + l.desc + '" não tem diária extra. No fixo, informe o valor da diária extra.');
     const atual = l.qtd || 0;
     const qtd = Math.max(0, o.qtd != null && o.qtd !== '' ? parseInt(o.qtd, 10) || 0 : atual + (parseInt(o.delta, 10) || 0));
-    const valor = r2_(qtd * preco);
+    const valor = r2_(Math.max(0, l.valor + (qtd - atual) * preco));
     const sh = aba_(ABA.lanc);
     sh.getRange(l.row, 6).setValue(valor);
     sh.getRange(l.row, 14, 1, 3).setValues([[quem, new Date(), qtd]]);
-    log_(quem, origem, 'diárias', 'Lançamentos', id, l.desc, atual + ' → ' + qtd + ' × ' + brl_(preco) + ' = ' + brl_(valor));
+    log_(quem, origem, 'diárias', 'Lançamentos', id, l.desc, atual + ' → ' + qtd + ' diária(s) de ' + brl_(preco) + ' · total ' + brl_(valor));
     return { l: l, qtd: qtd, preco: preco, valor: valor };
   });
 }
@@ -939,10 +937,10 @@ function lancOut_(l, nomes) {
   };
 }
 
-/** Lançamento por diária: { qtd, preco } (preço do fixo "por diária"), senão null. */
-let FIXOS_DIARIA_ = null; // id do fixo -> preço da diária (preenchido em dadosMes_)
+/** Lançamento com diária extra: { qtd, preco } (preço vem do fixo), senão null. */
+let FIXOS_DIARIA_ = null; // id do fixo -> preço da diária extra (preenchido em dadosMes_)
 function diariaOut_(l) {
-  const preco = (FIXOS_DIARIA_ && l.fixo && FIXOS_DIARIA_[l.fixo]) || (l.qtd ? r2_(l.valor / l.qtd) : 0);
+  const preco = FIXOS_DIARIA_ && l.fixo && FIXOS_DIARIA_[l.fixo];
   return preco ? { qtd: l.qtd || 0, preco: preco } : null;
 }
 
@@ -1013,7 +1011,7 @@ function dadosMes_(chave, email) {
   const nomes = nomesPorEmail_(base);
   try { CONTAS_CACHE_ = lerContas_().filter(c => c.ativo); } catch (e) { CONTAS_CACHE_ = null; }
   FIXOS_DIARIA_ = {};
-  base.fixos.forEach(f => { if (f.diaria) FIXOS_DIARIA_[f.id] = f.valor; });
+  base.fixos.forEach(f => { if (f.diaria) FIXOS_DIARIA_[f.id] = f.diaria; });
   // sem cartões: compras no cartão saem dos totais (a fatura já é uma conta do mês)
   const baseRes = p.comCartoes ? base : Object.assign({}, base, { lanc: base.lanc.filter(l => grupoLanc_(l) !== 'cartao') });
   const doMes = base.lanc.filter(l => l.chave === chave);
@@ -1112,7 +1110,7 @@ function apiMarcar(id, pago, chave) {
   return dadosMes_(chaveValida_(chave, prefs_()), email);
 }
 
-/** Diárias (ex.: creche do pet): o = { delta: 1 } para somar ou { qtd: 12 } para definir. */
+/** Diárias extras (ex.: pernoite na creche): o = { delta: 1 } soma uma, { delta: -1 } tira, { qtd: 3 } define. */
 function apiDiarias(id, o, chave) {
   const email = exigirApp_();
   definirDiarias_(id, o || { delta: 1 }, email, 'app');
@@ -1983,7 +1981,6 @@ function alertas_(base) {
       return;
     }
     if (g === 'cartao') return; // compra no cartão não vence sozinha (a fatura vence)
-    if (n < 0 && l.qtd != null && l.chave === mes) return; // por diária (ex.: creche): no mês ainda está somando, não "venceu"
     if (n < 0) out.push({ k: 'atr:' + l.id, nivel: 'alto', icone: '⚠️', id: l.id, texto: l.desc + ' ' + brl_(l.valor) + ' venceu dia ' + l.data.getDate() + (l.chave !== mes ? '/' + pad2_(l.data.getMonth() + 1) : '') });
     else if (n <= ALERTA_DIAS) out.push({ k: 'ven:' + l.id + ':' + n, nivel: 'medio', icone: '⏰', id: l.id, texto: l.desc + ' ' + brl_(l.valor) + (n === 0 ? ' vence hoje' : n === 1 ? ' vence amanhã' : ' vence em ' + n + ' dias') });
   });
@@ -2153,10 +2150,10 @@ function semearDemo_() {
   fixo({ tipo: 'Guardar', desc: 'Viagem de férias', valor: 300, dia: 16, quem: 'Casa', cx: 'Viagem' });
   fixo({ desc: 'Sofá novo', cat: 'Compras', valor: 320, dia: 10, quem: 'Casa', inicio: m1, parcelas: 10, pag: 'Cartão' });
 
-  fixo({ desc: 'Creche do pet', cat: 'Pet', valor: 55, dia: 5, quem: 'Casa', pag: 'Pix', diaria: true });
+  fixo({ desc: 'Creche do pet', cat: 'Pet', valor: 460, dia: 5, quem: 'Casa', pag: 'Pix', diaria: 105 });
   [m2, m1, hoje, prox].forEach(m => garantirMes_(m, 'demo'));
-  // creche por diária: meses passados com o total, o atual somando aos poucos
-  [[m2, 14], [m1, 12], [hoje, 6]].forEach(x => { const l = lerBase_().lanc.find(y => y.desc === 'Creche do pet' && y.chave === x[0]); if (l) definirDiarias_(l.id, { qtd: x[1] }, 'demo', 'demo'); });
+  // creche: fixo + diárias extras (pernoites) em cada mês
+  [[m2, 2], [m1, 1], [hoje, 1]].forEach(x => { const l = lerBase_().lanc.find(y => y.desc === 'Creche do pet' && y.chave === x[0]); if (l) definirDiarias_(l.id, { qtd: x[1] }, 'demo', 'demo'); });
 
   // gastos do dia a dia (só até hoje)
   const d = (ch, dia) => ch + '-' + ('0' + dia).slice(-2);

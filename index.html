@@ -122,11 +122,10 @@ button{cursor:pointer}
 .chips::-webkit-scrollbar{display:none}
 .chip{flex:none;border:1px solid var(--line);background:var(--card);padding:7px 13px;border-radius:999px;font-size:13px;font-weight:600}
 .chip.on{background:var(--g1);border-color:var(--g1);color:#fff}
-.dmais{flex:none;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:5px 9px;font-size:12px;font-weight:800;margin-left:6px}
-.stepper{display:flex;align-items:center;justify-content:center;gap:18px;margin:4px 0 6px}
-.stepper button{width:52px;height:52px;border-radius:50%;border:1px solid var(--line);background:var(--card);font-size:26px;font-weight:700;color:var(--ink)}
-.stepper b{font-size:40px;min-width:70px;text-align:center}
-.steptot{text-align:center;color:var(--muted);margin-bottom:14px}
+.extra{display:flex;align-items:center;gap:12px;border:1px solid var(--line);border-radius:16px;padding:12px 14px;margin:0 0 14px;background:var(--card)}
+.extra .tx{flex:1;min-width:0}.extra .tx b{display:block}.extra .tx small{color:var(--muted)}
+.extra button{width:44px;height:44px;flex:none;border-radius:50%;border:1px solid var(--line);background:var(--card);font-size:24px;font-weight:700;color:var(--ink)}
+.extra .q{font-size:26px;font-weight:800;min-width:30px;text-align:center}
 
 /* barras / progresso */
 .prog{height:8px;border-radius:8px;background:var(--line);overflow:hidden;margin-top:8px}
@@ -328,7 +327,7 @@ nav .fab svg{width:28px;height:28px}
 <div class="sync" id="sync">Salvando…</div>
 
 <script src="config.js"></script>
-<script>window.VERSAO_WEB = 'a8be82f · 16/12 19:33';</script>
+<script>window.VERSAO_WEB = 'b8c9662 · 16/12 19:42';</script>
 <script src="api.js"></script>
 <script>
 /* ======================================================================= ícones */
@@ -472,15 +471,12 @@ function iconeL(l) {
 function sinal(l) { return (l.tipo === 'Receita' || l.tipo === 'Resgatar') ? '+' : '−'; }
 
 function rowL(l) {
-  const k = KTIPO[l.tipo], pago = l.status === 'pago';
-  const somando = !pago && l.diaria && String(l.data).slice(0, 7) === S.d.mesAtual; // por diária: no mês ainda está somando
-  const late = !pago && !somando && diasAte(l.data) < 0;
-  const dd = l.diaria, txtD = dd ? '🗓️ ' + dd.qtd + (dd.qtd === 1 ? ' diária' : ' diárias') + ' × ' + brl(dd.preco) : '';
+  const k = KTIPO[l.tipo], pago = l.status === 'pago', late = !pago && diasAte(l.data) < 0;
+  const dd = l.diaria, txtD = dd && dd.qtd ? '🗓️ +' + dd.qtd + (dd.qtd === 1 ? ' diária extra' : ' diárias extras') : '';
   const sub = [txtD, l.tipo === 'Guardar' ? 'Guardar → ' + l.cx : l.tipo === 'Resgatar' ? 'Resgate ← ' + l.cx : l.cat, S.d.solo ? '' : l.quem, l.pag, l.parcela].filter(Boolean).join(' · ');
   return '<div class="row' + (pago ? '' : ' pend') + '" data-edit="' + l.id + '">' + iconeL(l) +
     '<div class="nm"><div>' + esc(l.desc) + (pago && l.por && l.por !== S.d.eu.nome ? '<span class="por">✓ ' + esc(l.por) + '</span>' : '') + (l.fixo ? ' <span style="color:var(--muted)">' + ic('repeat').replace('<svg', '<svg style="width:12px;height:12px;vertical-align:-1px"') + '</span>' : '') + '</div><small>' + esc(sub) + '</small></div>' +
-    '<div class="v ' + k + ' num"><span class="money">' + sinal(l) + ' ' + brl(l.valor) + '</span><small>' + (pago ? (l.tipo === 'Receita' ? 'recebido' : 'pago') : late ? '<span style="color:var(--desp)">atrasado</span>' : somando ? 'somando' : 'dia ' + l.dia) + '</small></div>' +
-    (dd && !pago ? '<button class="dmais" data-dmais="' + l.id + '" aria-label="Somar 1 diária">+1</button>' : '') +
+    '<div class="v ' + k + ' num"><span class="money">' + sinal(l) + ' ' + brl(l.valor) + '</span><small>' + (pago ? (l.tipo === 'Receita' ? 'recebido' : 'pago') : late ? '<span style="color:var(--desp)">atrasado</span>' : 'dia ' + l.dia) + '</small></div>' +
     '<button class="chk' + (pago ? ' on' : late ? ' late' : '') + '" data-pay="' + l.id + '" aria-label="Marcar">' + ic('check', 3) + '</button></div>';
 }
 
@@ -592,7 +588,7 @@ function vInicio() {
   if (!atual) { /* fora do mês atual, o quadro acima já lista os pendentes */ }
   else if (!pend.length) h += '<div class="card empty">Nada lançado ainda para ' + mesNome(prox, true) + '.</div>';
   else h += '<div class="hscroll">' + pend.slice(0, 10).map(l => {
-    const n = diasAte(l.data), tg = (l.diaria && n < 0 && l.data.slice(0, 7) === S.d.mesAtual) ? '<span class="tag">🗓️ ' + l.diaria.qtd + ' diárias</span>' : n < 0 ? '<span class="tag late">atrasado</span>' : n === 0 ? '<span class="tag today">hoje</span>' : n <= 7 ? '<span class="tag">em ' + n + (n > 1 ? ' dias' : ' dia') + '</span>' : '<span class="tag">' + l.data.slice(8) + '/' + l.data.slice(5, 7) + '</span>';
+    const n = diasAte(l.data), tg = n < 0 ? '<span class="tag late">atrasado</span>' : n === 0 ? '<span class="tag today">hoje</span>' : n <= 7 ? '<span class="tag">em ' + n + (n > 1 ? ' dias' : ' dia') + '</span>' : '<span class="tag">' + l.data.slice(8) + '/' + l.data.slice(5, 7) + '</span>';
     return '<button class="next" data-edit="' + l.id + '"><div class="t">' + iconeL(l) + '<span style="overflow:hidden;text-overflow:ellipsis">' + esc(l.desc) + '</span></div>' +
       '<div class="meta">' + (S.d.solo ? '' : '<span style="color:' + corDe(l.quem || QUEM_CASA) + ';font-weight:700">' + esc(l.quem || QUEM_CASA) + '</span> · ') + esc(l.cat || l.cx) + (l.fixo ? ' · 🔁' : '') + '</div>' +
       '<div class="f">' + tg + '<b class="num money v ' + KTIPO[l.tipo] + '">' + brl(l.valor) + '</b></div></button>';
@@ -923,12 +919,11 @@ function drawLanc(novo) {
   let h = '<h3>' + (novo ? 'Novo lançamento' : 'Editar lançamento') + '<button data-close="1">×</button></h3>';
   h += '<div class="seg">' + [['Despesa', 'desp', 'Despesa'], ['Receita', 'rec', 'Receita'], ['Guardar', 'cx', 'Caixinha']].map(t =>
     '<button class="' + t[1] + (k === t[1] ? ' on' : '') + '" data-tipo="' + t[0] + '">' + t[2] + '</button>').join('') + '</div>';
-  if (o.diaria) {
-    h += '<div class="stepper"><button data-dstep="-1" aria-label="Menos uma diária">−</button><b class="num" id="dQtd">' + (o.qtd || 0) + '</b><button data-dstep="1" aria-label="Mais uma diária">+</button></div>' +
-      '<div class="steptot"><span id="dTxt">' + ((o.qtd || 0) === 1 ? 'diária' : 'diárias') + '</span> × ' + brl(o.diaria.preco) + ' = <b class="money" id="dTot">' + brl(o.valor) + '</b></div>';
-  } else h += '<input class="amount num ' + k + '" id="fValor" inputmode="numeric" value="' + brl(o.valor) + '" autocomplete="off">';
+  h += '<input class="amount num ' + k + '" id="fValor" inputmode="numeric" value="' + brl(o.valor) + '" autocomplete="off">';
+  if (o.diaria) h += '<div class="extra"><div class="tx"><b>Diárias extras</b><small>' + brl(o.diaria.preco) + ' cada · somam no valor do mês</small></div>' +
+    '<button data-dstep="-1" aria-label="Tirar uma diária">−</button><span class="q num" id="dQtd">' + (o.qtd || 0) + '</span><button data-dstep="1" aria-label="Somar uma diária">+</button></div>';
   h += whomPicker(o, k === 'rec' ? 'De quem é a receita?' : k === 'cx' ? 'Quem está guardando?' : 'De quem é a despesa?');
-  if (fixo) h += '<div class="note">🔁 Lançamento do fixo <b>' + esc(fixo.desc) + '</b>' + (o.diaria ? ', cobrado por diária: use − e + para informar quantas diárias teve no mês. O preço da diária muda no fixo.' : '. Mudanças aqui valem só para este mês.') + ' <a data-fixo="' + fixo.id + '">Editar o fixo</a></div>';
+  if (fixo) h += '<div class="note">🔁 Lançamento do fixo <b>' + esc(fixo.desc) + '</b>' + (o.diaria ? ' (' + brl(fixo.valor) + ' + diárias extras). Use − e + a cada pernoite. Mudanças aqui valem só para este mês.' : '. Mudanças aqui valem só para este mês.') + ' <a data-fixo="' + fixo.id + '">Editar o fixo</a></div>';
   if (k === 'cx') {
     h += '<div class="f"><label>Movimento</label><div class="pills">' + [['Guardar', 'Guardar ↓'], ['Resgatar', 'Resgatar ↑']].map(t => '<button class="' + (o.tipo === t[0] ? 'on' : '') + '" data-tipo="' + t[0] + '">' + t[1] + '</button>').join('') + '</div></div>';
     h += '<div class="f"><label>Caixinha</label><div class="pills">' + d.caixinhas.map(c => '<button class="' + (o.cx === c.nome ? 'on' : '') + '" data-set="cx" data-v="' + esc(c.nome) + '">' + esc(c.icone + ' ' + c.nome) + '</button>').join('') + '</div></div>';
@@ -990,7 +985,8 @@ function lerCampos() {
 
 function formFixo(f, preset) {
   const d = S.d;
-  S.form = { k: 'fixo', o: Object.assign({ tipo: 'Despesa', desc: '', cat: '', valor: 0, dia: 5, quem: quemPadrao(), pag: '', cx: '', inicio: d.chave, parcelas: '', ativo: true, diaria: false }, preset || {}, f || {}) };
+  S.form = { k: 'fixo', o: Object.assign({ tipo: 'Despesa', desc: '', cat: '', valor: 0, dia: 5, quem: quemPadrao(), pag: '', cx: '', inicio: d.chave, parcelas: '', ativo: true, diaria: 0 }, preset || {}, f || {}) };
+  S.form.o.temDiaria = S.form.o.diaria > 0;
   drawFixo(!f);
 }
 function drawFixo(novo) {
@@ -1010,13 +1006,14 @@ function drawFixo(novo) {
     '<div class="f"><label>Pagamento</label><input id="fPag" value="' + esc(o.pag) + '" placeholder="Pix, débito…"></div></div>';
   h += '<div class="sw"><div><b>Contar em dias úteis</b><small>Ex.: salário no 3º dia útil (seg–sex)</small></div><button class="tog' + (o.util ? ' on' : '') + '" data-tog="util"></button></div>';
   if (k === 'desp') {
-    h += '<div class="sw"><div><b>Cobrar por diária</b><small>Ex.: creche do pet. O valor acima vira o preço de 1 diária</small></div><button class="tog' + (o.diaria ? ' on' : '') + '" data-tog="diaria"></button></div>';
-    if (o.diaria) h += '<div class="note">🗓️ Todo mês a conta começa com 0 diárias. Toque em <b>+1</b> na lista a cada diária (ou informe o total no lançamento) e o valor do mês vai somando: diárias × <b class="money">' + brl(o.valor) + '</b>.' + (novo ? '' : ' Ao salvar, os meses pendentes deste fixo passam a contar por diária.') + '</div>';
+    h += '<div class="sw"><div><b>Tem diária extra</b><small>Ex.: creche do pet, pernoite de sábado para domingo</small></div><button class="tog' + (o.temDiaria ? ' on' : '') + '" data-tog="temDiaria"></button></div>';
+    if (o.temDiaria) h += '<div class="f"><label>Valor da diária extra</label><input class="num" id="fDiaria" inputmode="numeric" value="' + brl(o.diaria || 0) + '"></div>' +
+      '<div class="note" style="margin-top:-6px">🗓️ No lançamento do mês aparecem os botões <b>−</b> e <b>+</b>: cada diária extra soma esse valor ao fixo de <b class="money">' + brl(o.valor) + '</b>. Todo mês começa sem diárias extras.</div>';
   }
   if (!novo) h += '<div class="sw"><div><b>Ativo</b><small>Pausar não apaga o histórico</small></div><button class="tog' + (o.ativo ? ' on' : '') + '" data-tog="ativo"></button></div>';
   h += '<button class="btn" data-save="fixo">' + (novo ? 'Criar fixo' : 'Salvar') + '</button>';
   if (!novo) h += '<button class="btn ghost" data-del="fixo" style="margin-top:10px">Excluir fixo (e pendentes futuros)</button>';
-  abrir(h); ligarValor('#fValor', 'valor');
+  abrir(h); ligarValor('#fValor', 'valor'); ligarValor('#fDiaria', 'diaria');
 }
 
 /* categorias principais na grade; ao escolher uma que tem subcategorias, aparecem as subs */
@@ -1304,8 +1301,12 @@ function conviteHtml(p) {
 
 function salvar(k) {
   const o = lerCampos();
-  if (k === 'lanc') { if (!(o.valor > 0) && !o.diaria) return toast('Informe o valor', true); if (o.repetir && o.parcelas && !(+o.parcelas > 0)) return toast('Parcelas inválidas', true); }
-  if (k === 'fixo') { if (!(o.valor > 0)) return toast('Informe o valor', true); if (!o.desc) return toast('Informe a descrição', true); }
+  if (k === 'lanc') { if (!(o.valor > 0)) return toast('Informe o valor', true); if (o.repetir && o.parcelas && !(+o.parcelas > 0)) return toast('Parcelas inválidas', true); }
+  if (k === 'fixo') {
+    if (!(o.valor > 0)) return toast('Informe o valor', true); if (!o.desc) return toast('Informe a descrição', true);
+    if (o.temDiaria && !(o.diaria > 0)) return toast('Informe o valor da diária extra', true);
+    if (!o.temDiaria || o.tipo !== 'Despesa') o.diaria = 0;
+  }
   if ((k === 'lanc' || k === 'fixo') && (o.tipo === 'Guardar' || o.tipo === 'Resgatar') && !o.cx) return toast('Escolha a caixinha', true);
   if ((k === 'cat' || k === 'cx' || k === 'pes') && !o.nome) return toast('Informe o nome', true);
   if (k === 'pes' && o.email && !String(o.email).split(/[,;\s]+/).filter(String).every(e => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e))) return toast('E-mail inválido', true);
@@ -1335,26 +1336,17 @@ function marcar(id) {
   call('apiMarcar', id, pago, S.chave).then(aplicar, () => { ls.forEach(x => { x.status = pago ? 'pendente' : 'pago'; }); render(); });
 }
 
-/** +1 diária direto da lista (otimista). */
-function maisDiaria(id) {
-  const ls = S.d.lancamentos.concat(S.d.proximos).filter(x => x.id === id), l = ls[0]; if (!l || !l.diaria) return;
-  const antes = { qtd: l.diaria.qtd, valor: l.valor };
-  ls.forEach(x => { x.diaria = { qtd: antes.qtd + 1, preco: l.diaria.preco }; x.valor = Math.round(x.diaria.qtd * x.diaria.preco * 100) / 100; });
-  render();
-  toast('🗓️ ' + l.desc + ': ' + (antes.qtd + 1) + ' diárias = ' + brl(ls[0].valor));
-  call('apiDiarias', id, { delta: 1 }, S.chave).then(aplicar, () => { ls.forEach(x => { x.diaria = { qtd: antes.qtd, preco: l.diaria.preco }; x.valor = antes.valor; }); render(); });
-}
-
 /* ======================================================================= eventos */
 document.addEventListener('click', e => {
-  const t = e.target.closest('button,[data-edit],[data-fixo],[data-cat],[data-cxedit],[data-pes],[data-catedit],[data-reload],[data-go],a[data-novo],a[data-novofixo],a[data-movcx],[data-pinset],[data-pinoff],[data-pinlock],[data-publicar],[data-recarregar],[data-bioon],[data-biooff],[data-sair],[data-atualizarweb],[data-atalho],[data-senha],[data-share],[data-compart],[data-tema],[data-acerto],[data-acertoedit],[data-salvaracerto],[data-delacerto],[data-div],[data-dia],[data-novovenc],[data-novolanc],a[data-pref],a[data-per],[data-contaver],[data-conta],[data-tipoconta],[data-salvarconta],[data-delconta],a[data-lancfat],[data-pagconta],[data-abrir],[data-importar],[data-impconta],[data-impinv],[data-impmarca],[data-impgravar],[data-dmais],[data-dstep]');
+  const t = e.target.closest('button,[data-edit],[data-fixo],[data-cat],[data-cxedit],[data-pes],[data-catedit],[data-reload],[data-go],a[data-novo],a[data-novofixo],a[data-movcx],[data-pinset],[data-pinoff],[data-pinlock],[data-publicar],[data-recarregar],[data-bioon],[data-biooff],[data-sair],[data-atualizarweb],[data-atalho],[data-senha],[data-share],[data-compart],[data-tema],[data-acerto],[data-acertoedit],[data-salvaracerto],[data-delacerto],[data-div],[data-dia],[data-novovenc],[data-novolanc],a[data-pref],a[data-per],[data-contaver],[data-conta],[data-tipoconta],[data-salvarconta],[data-delconta],a[data-lancfat],[data-pagconta],[data-abrir],[data-importar],[data-impconta],[data-impinv],[data-impmarca],[data-impgravar],[data-dstep]');
   if (!t) return;
   const ds = t.dataset;
   if (ds.pay) { e.stopPropagation(); return marcar(ds.pay); }
-  if (ds.dmais) { e.stopPropagation(); return maisDiaria(ds.dmais); }
   if (ds.dstep) {
-    const o = S.form.o; o.qtd = Math.max(0, (o.qtd || 0) + (+ds.dstep)); o.valor = Math.round(o.qtd * o.diaria.preco * 100) / 100;
-    $('#dQtd').textContent = o.qtd; $('#dTxt').textContent = o.qtd === 1 ? 'diária' : 'diárias'; $('#dTot').textContent = brl(o.valor);
+    const o = S.form.o, novo = Math.max(0, (o.qtd || 0) + (+ds.dstep));
+    if (novo === (o.qtd || 0)) return;
+    o.valor = Math.max(0, Math.round((o.valor + (novo - (o.qtd || 0)) * o.diaria.preco) * 100) / 100); o.qtd = novo;
+    $('#dQtd').textContent = novo; $('#fValor').value = brl(o.valor);
     return;
   }
   if (ds.copiar) { const fim = () => toast('Link copiado ✓'); try { navigator.clipboard.writeText(ds.copiar).then(fim, () => prompt('Copie o link:', ds.copiar)); } catch (err) { prompt('Copie o link:', ds.copiar); } return; }
@@ -1494,7 +1486,7 @@ document.addEventListener('click', e => {
     if (ds.tog === 'status') o.status = o.status === 'pago' ? 'pendente' : 'pago';
     else o[ds.tog] = !o[ds.tog];
     if (ds.tog === 'repetir') return drawLanc(!o.id);
-    if (ds.tog === 'util' || ds.tog === 'diaria') { lerCampos(); return drawFixo(!o.id); }
+    if (ds.tog === 'util' || ds.tog === 'temDiaria') { lerCampos(); return drawFixo(!o.id); }
     t.classList.toggle('on');
     return;
   }
