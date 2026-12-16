@@ -210,6 +210,7 @@ function cfg_(k) {
  *  Lançamentos  1 linha por receita/despesa: ID | Data | Tipo | Descrição | Categoria | Valor | Quem |
  *               Pagamento | Status | Caixinha | Fixo | Parcela | Obs | Atualizado por | Atualizado em
  *  Fixos        cadastro de salários e contas que se repetem todo mês (ou parcelados)
+ *               "Por diária" = sim: o Valor é o preço de 1 diária e o mês soma Diárias × Valor (ex.: creche do pet)
  *  Categorias   nome, tipo, ícone, cor e limite mensal (orçamento)
  *  Caixinhas    reservas/metas: saldo = saldo inicial + guardado − resgatado
  *  Pessoas      quem usa (nome, e-mail, WhatsApp): o e-mail libera o acesso ao app
@@ -225,8 +226,8 @@ const STATUS = { pago: 'Pago', pendente: 'Pendente' };
 const CASA = 'Casa'; // "quem" para despesas da casa (conjuntas)
 
 const COLS = {
-  lanc: ['ID', 'Data', 'Tipo', 'Descrição', 'Categoria', 'Valor', 'Quem', 'Pagamento', 'Status', 'Caixinha', 'Fixo', 'Parcela', 'Obs', 'Atualizado por', 'Atualizado em'],
-  fixos: ['ID', 'Tipo', 'Descrição', 'Categoria', 'Valor', 'Dia', 'Quem', 'Pagamento', 'Caixinha', 'Início', 'Parcelas', 'Ativo'],
+  lanc: ['ID', 'Data', 'Tipo', 'Descrição', 'Categoria', 'Valor', 'Quem', 'Pagamento', 'Status', 'Caixinha', 'Fixo', 'Parcela', 'Obs', 'Atualizado por', 'Atualizado em', 'Diárias'],
+  fixos: ['ID', 'Tipo', 'Descrição', 'Categoria', 'Valor', 'Dia', 'Quem', 'Pagamento', 'Caixinha', 'Início', 'Parcelas', 'Ativo', 'Por diária'],
   cat: ['Categoria', 'Tipo', 'Ícone', 'Cor', 'Limite mensal', 'Dentro de'],
   cx: ['Caixinha', 'Ícone', 'Meta', 'Saldo inicial'],
   pes: ['Nome', 'E-mail', 'WhatsApp', 'Cor', 'Foto'],
@@ -234,8 +235,8 @@ const COLS = {
 };
 // nomes curtos dos campos, na mesma ordem das colunas
 const CAMPOS = {
-  lanc: ['id', 'data', 'tipo', 'desc', 'cat', 'valor', 'quem', 'pag', 'status', 'cx', 'fixo', 'parcela', 'obs', 'por', 'em'],
-  fixos: ['id', 'tipo', 'desc', 'cat', 'valor', 'dia', 'quem', 'pag', 'cx', 'inicio', 'parcelas', 'ativo'],
+  lanc: ['id', 'data', 'tipo', 'desc', 'cat', 'valor', 'quem', 'pag', 'status', 'cx', 'fixo', 'parcela', 'obs', 'por', 'em', 'qtd'],
+  fixos: ['id', 'tipo', 'desc', 'cat', 'valor', 'dia', 'quem', 'pag', 'cx', 'inicio', 'parcelas', 'ativo', 'diaria'],
   cat: ['nome', 'tipo', 'icone', 'cor', 'limite', 'pai'],
   cx: ['nome', 'icone', 'meta', 'inicial'],
   pes: ['nome', 'email', 'tel', 'cor', 'foto']
@@ -299,12 +300,14 @@ function lerBase_() {
     l.status = statusNorm_(l.status);
     ['id', 'desc', 'cat', 'quem', 'pag', 'cx', 'fixo', 'parcela', 'obs', 'por'].forEach(k => { l[k] = String(l[k] == null ? '' : l[k]).trim(); });
     l.em = paraData_(l.em) || (l.em && typeof l.em.getTime === 'function' ? l.em : null);
+    l.qtd = (l.qtd === '' || l.qtd == null) ? null : Math.max(0, parseInt(l.qtd, 10) || 0); // só lançamentos por diária
     return l;
   }).filter(l => l.chave);
   const fixos = ler('fixos').filter(f => f.id && f.desc).map(f => {
     f.util = /util/.test(norm_(f.dia)); // "3 útil" = 3º dia útil
     f.tipo = tipoNorm_(f.tipo); f.valor = num_(f.valor); f.dia = Math.min(31, Math.max(1, parseInt(f.dia, 10) || 1));
     f.inicio = chaveDe_(f.inicio); f.parcelas = +f.parcelas || 0; f.ativo = simNao_(f.ativo);
+    f.diaria = f.diaria === true || /^(sim|s|true|1|x)$/.test(norm_(f.diaria));
     ['id', 'desc', 'cat', 'quem', 'pag', 'cx'].forEach(k => { f[k] = String(f[k] == null ? '' : f[k]).trim(); });
     return f;
   });
@@ -513,7 +516,8 @@ function apagarLinha_(tab, valorChave) {
 function lancParaLinha_(o, quem) {
   const tipo = tipoNorm_(o.tipo);
   const valor = Math.abs(num_(o.valor));
-  if (!valor) throw new Error('Informe o valor.');
+  const qtd = (o.qtd === '' || o.qtd == null) ? '' : Math.max(0, parseInt(o.qtd, 10) || 0);
+  if (!valor && qtd === '') throw new Error('Informe o valor.');
   const desc = String(o.desc || '').trim() || (o.cat || o.cx || tipo);
   const data = paraData_(o.data) || (/^\d{4}-\d{2}-\d{2}$/.test(String(o.data)) ? dataIso_(o.data) : new Date());
   const ehCx = tipo === TIPO.guardar || tipo === TIPO.resgatar;
@@ -522,7 +526,7 @@ function lancParaLinha_(o, quem) {
     cat: ehCx ? '' : (o.cat || categoriaPara_(desc, tipo)), valor: valor,
     quem: o.quem || CASA, pag: o.pag || '', status: statusNorm_(o.status) === 'pago' ? STATUS.pago : STATUS.pendente,
     cx: ehCx ? (o.cx || 'Reserva de segurança') : '', fixo: o.fixo || '', parcela: o.parcela || '', obs: o.obs || '',
-    por: quem, em: new Date()
+    por: quem, em: new Date(), qtd: qtd
   };
 }
 
@@ -530,6 +534,8 @@ function lancParaLinha_(o, quem) {
 function salvarLanc_(o, quem, origem) {
   return comLock_(() => {
     const l = lancParaLinha_(o, quem);
+    const fd = l.fixo ? lerBase_().fixos.filter(f => f.id === l.fixo && f.diaria)[0] : null;
+    if (fd) { l.qtd = l.qtd === '' ? 0 : l.qtd; l.valor = r2_(l.qtd * fd.valor); }
     if (o.repetir && !l.fixo) {
       const ch = chaveMes_(l.data);
       const f = {
@@ -581,7 +587,8 @@ function salvarFixo_(o, quem, origem) {
       cat: ehCx ? '' : (o.cat || categoriaPara_(o.desc, tipo)), valor: Math.abs(num_(o.valor)),
       dia: Math.min(31, Math.max(1, parseInt(o.dia, 10) || 1)) + (o.util ? ' útil' : ''), quem: o.quem || CASA, pag: o.pag || '',
       cx: ehCx ? (o.cx || 'Reserva de segurança') : '',
-      inicio: dataDoMes_(chaveDe_(o.inicio) || mesAtual_()), parcelas: +o.parcelas || '', ativo: o.ativo !== false
+      inicio: dataDoMes_(chaveDe_(o.inicio) || mesAtual_()), parcelas: +o.parcelas || '', ativo: o.ativo !== false,
+      diaria: o.diaria ? 'Sim' : ''
     };
     if (!f.desc) throw new Error('Informe a descrição.');
     const acao = gravar_('fixos', f);
@@ -589,11 +596,14 @@ function salvarFixo_(o, quem, origem) {
       const base = lerBase_(), hoje = mesAtual_(), sh = aba_(ABA.lanc);
       base.lanc.filter(l => l.fixo === f.id && l.status === 'pendente' && l.chave >= hoje).forEach(l => {
         if (!f.ativo) { sh.getRange(l.row, 6).setValue(0); return; }
-        sh.getRange(l.row, 3, 1, 6).setValues([[f.tipo, f.desc, f.cat, f.valor, f.quem, f.pag]]);
+        // por diária: o valor do mês é diárias × preço (vira diária com 0 e soma a partir daí)
+        const qtd = f.diaria ? (l.qtd == null ? 0 : l.qtd) : '';
+        sh.getRange(l.row, 3, 1, 6).setValues([[f.tipo, f.desc, f.cat, f.diaria ? r2_(qtd * f.valor) : f.valor, f.quem, f.pag]]);
         sh.getRange(l.row, 10).setValue(f.cx);
+        sh.getRange(l.row, 16).setValue(qtd);
       });
     }
-    log_(quem, origem, acao, 'Fixos', f.id, f.desc, brl_(f.valor) + ' dia ' + f.dia + (f.ativo ? '' : ' (inativo)'));
+    log_(quem, origem, acao, 'Fixos', f.id, f.desc, brl_(f.valor) + (f.diaria ? ' por diária' : '') + ' dia ' + f.dia + (f.ativo ? '' : ' (inativo)'));
     return f.id;
   });
 }
@@ -616,6 +626,7 @@ function marcarGerado_(chave, ids) {
  * Se você apagar um lançamento gerado, ele não volta. Devolve quantos criou.
  */
 function garantirMes_(chave, quem) {
+  garantirColunas_();
   return comLock_(() => {
     const base = lerBase_(), feitos = geradosDe_(chave), agora = new Date();
     const novos = [], ids = [];
@@ -627,8 +638,8 @@ function garantirMes_(chave, quem) {
       if (!base.lanc.some(l => l.fixo === f.id && l.chave === chave)) {
         novos.push(linhaDe_('lanc', {
           id: novoId_('L'), data: dataDoMes_(chave, diaDoFixo_(f, chave)), tipo: f.tipo, desc: f.desc, cat: f.cat,
-          valor: f.valor, quem: f.quem, pag: f.pag, status: STATUS.pendente, cx: f.cx, fixo: f.id,
-          parcela: f.parcelas ? p + '/' + f.parcelas : '', obs: '', por: quem || 'automático', em: agora
+          valor: f.diaria ? 0 : f.valor, quem: f.quem, pag: f.pag, status: STATUS.pendente, cx: f.cx, fixo: f.id,
+          parcela: f.parcelas ? p + '/' + f.parcelas : '', obs: '', por: quem || 'automático', em: agora, qtd: f.diaria ? 0 : ''
         }));
       }
       ids.push(f.id);
@@ -641,6 +652,52 @@ function garantirMes_(chave, quem) {
     if (ids.length) marcarGerado_(chave, ids);
     return novos.length;
   });
+}
+
+/* ------------------------------------------------------------------ diárias (ex.: creche do pet) */
+
+/** Preço de 1 diária de um lançamento (do fixo "por diária"; sem fixo, valor ÷ diárias). 0 = não é por diária. */
+function precoDiaria_(base, l) {
+  const f = l.fixo ? base.fixos.filter(x => x.id === l.fixo)[0] : null;
+  if (f && f.diaria) return f.valor;
+  return l.qtd ? r2_(l.valor / l.qtd) : 0;
+}
+
+/**
+ * Soma (delta, ex.: +1) ou define (qtd) as diárias de um lançamento; o valor vira diárias × preço.
+ * Devolve { l, qtd, preco, valor }.
+ */
+function definirDiarias_(id, o, quem, origem) {
+  return comLock_(() => {
+    const base = lerBase_(), l = base.lanc.filter(x => x.id === id)[0];
+    if (!l) throw new Error('Lançamento não encontrado.');
+    const preco = precoDiaria_(base, l);
+    if (!preco) throw new Error('"' + l.desc + '" não é cobrado por diária. Ligue "Cobrar por diária" no fixo.');
+    const atual = l.qtd || 0;
+    const qtd = Math.max(0, o.qtd != null && o.qtd !== '' ? parseInt(o.qtd, 10) || 0 : atual + (parseInt(o.delta, 10) || 0));
+    const valor = r2_(qtd * preco);
+    const sh = aba_(ABA.lanc);
+    sh.getRange(l.row, 6).setValue(valor);
+    sh.getRange(l.row, 14, 1, 3).setValues([[quem, new Date(), qtd]]);
+    log_(quem, origem, 'diárias', 'Lançamentos', id, l.desc, atual + ' → ' + qtd + ' × ' + brl_(preco) + ' = ' + brl_(valor));
+    return { l: l, qtd: qtd, preco: preco, valor: valor };
+  });
+}
+
+/** Planilhas criadas antes das diárias: cria os cabeçalhos das colunas novas (uma vez). */
+function garantirColunas_() {
+  const sp = PropertiesService.getScriptProperties(), marca = 'lanc' + COLS.lanc.length + 'fixos' + COLS.fixos.length;
+  if (sp.getProperty('COLS_OK') === marca) return;
+  ['lanc', 'fixos'].forEach(tab => {
+    const sh = aba_(ABA[tab]), n = COLS[tab].length;
+    if (typeof sh.getMaxColumns === 'function' && sh.getMaxColumns() < n) sh.insertColumnsAfter(sh.getMaxColumns(), n - sh.getMaxColumns());
+    const cab = sh.getRange(1, 1, 1, n).getValues()[0];
+    COLS[tab].forEach((nome, i) => {
+      if (String(cab[i] || '').trim()) return;
+      sh.getRange(1, i + 1).setValue(nome).setFontWeight('bold').setBackground('#0f5132').setFontColor('#ffffff');
+    });
+  });
+  sp.setProperty('COLS_OK', marca);
 }
 
 /* ------------------------------------------------------------------ busca por nome (bot) */
@@ -877,8 +934,16 @@ function lancOut_(l, nomes) {
     id: l.id, data: isoDe_(l.data), dia: l.data.getDate(), tipo: l.tipo, desc: l.desc, cat: l.cat, valor: l.valor,
     quem: l.quem, pag: l.pag, status: l.status, cx: l.cx, fixo: l.fixo === 'IMP' ? '' : l.fixo, parcela: l.parcela, obs: l.obs,
     grupo: grupoLanc_(l), por: (nomes && nomes[String(l.por).toLowerCase()]) || '',
-    conta: (typeof CONTAS_CACHE_ !== 'undefined' && CONTAS_CACHE_ && l.pag) ? ((contaDoPag_(l.pag, CONTAS_CACHE_) || {}).nome || '') : ''
+    conta: (typeof CONTAS_CACHE_ !== 'undefined' && CONTAS_CACHE_ && l.pag) ? ((contaDoPag_(l.pag, CONTAS_CACHE_) || {}).nome || '') : '',
+    diaria: diariaOut_(l)
   };
+}
+
+/** Lançamento por diária: { qtd, preco } (preço do fixo "por diária"), senão null. */
+let FIXOS_DIARIA_ = null; // id do fixo -> preço da diária (preenchido em dadosMes_)
+function diariaOut_(l) {
+  const preco = (FIXOS_DIARIA_ && l.fixo && FIXOS_DIARIA_[l.fixo]) || (l.qtd ? r2_(l.valor / l.qtd) : 0);
+  return preco ? { qtd: l.qtd || 0, preco: preco } : null;
 }
 
 /** e-mail -> nome da pessoa (para "pago por Pedro") */
@@ -947,6 +1012,8 @@ function dadosMes_(chave, email) {
   const ini = new Date(hojeD.getFullYear(), hojeD.getMonth(), hojeD.getDate());
   const nomes = nomesPorEmail_(base);
   try { CONTAS_CACHE_ = lerContas_().filter(c => c.ativo); } catch (e) { CONTAS_CACHE_ = null; }
+  FIXOS_DIARIA_ = {};
+  base.fixos.forEach(f => { if (f.diaria) FIXOS_DIARIA_[f.id] = f.valor; });
   // sem cartões: compras no cartão saem dos totais (a fatura já é uma conta do mês)
   const baseRes = p.comCartoes ? base : Object.assign({}, base, { lanc: base.lanc.filter(l => grupoLanc_(l) !== 'cartao') });
   const doMes = base.lanc.filter(l => l.chave === chave);
@@ -989,7 +1056,7 @@ function dadosMes_(chave, email) {
     disparos: (function () { try { return JSON.parse(propsUsuario_().getProperty('ATK_LOG') || '[]'); } catch (e) { return []; } })(),
     fixos: base.fixos.map(f => ({
       id: f.id, tipo: f.tipo, desc: f.desc, cat: f.cat, valor: f.valor, dia: f.dia, util: f.util, quem: f.quem, pag: f.pag,
-      cx: f.cx, inicio: f.inicio, parcelas: f.parcelas, ativo: f.ativo, parcelaAtual: parcelaNoMes_(f, chave)
+      cx: f.cx, inicio: f.inicio, parcelas: f.parcelas, ativo: f.ativo, parcelaAtual: parcelaNoMes_(f, chave), diaria: f.diaria
     })).sort((a, b) => (b.ativo - a.ativo) || a.dia - b.dia),
     pagamentos: Object.keys(pags).sort((a, b) => pags[b] - pags[a]),
     planilhaUrl: ss_().getUrl(),
@@ -1042,6 +1109,13 @@ function apiMarcar(id, pago, chave) {
   const email = exigirApp_();
   const l = marcarLanc_(id, !!pago, email, 'app');
   if (pago) avisarPagamento_(l, email);
+  return dadosMes_(chaveValida_(chave, prefs_()), email);
+}
+
+/** Diárias (ex.: creche do pet): o = { delta: 1 } para somar ou { qtd: 12 } para definir. */
+function apiDiarias(id, o, chave) {
+  const email = exigirApp_();
+  definirDiarias_(id, o || { delta: 1 }, email, 'app');
   return dadosMes_(chaveValida_(chave, prefs_()), email);
 }
 
@@ -1189,7 +1263,7 @@ function rotear_(req) {
     apiPinStatus: apiPinStatus, apiPinEntrar: apiPinEntrar, apiPinDefinir: apiPinDefinir, apiPinBloquear: apiPinBloquear,
     apiBioRegistrar: apiBioRegistrar, apiBioEntrar: apiBioEntrar, apiBioRemover: apiBioRemover,
     apiPublicar: apiPublicar, apiSair: apiSair, apiAtalhoChave: apiAtalhoChave, apiAtalhoRemover: apiAtalhoRemover,
-    apiSenhaDefinir: apiSenhaDefinir, apiAcerto: apiAcerto, apiConta: apiConta, apiImportar: apiImportar
+    apiSenhaDefinir: apiSenhaDefinir, apiAcerto: apiAcerto, apiConta: apiConta, apiImportar: apiImportar, apiDiarias: apiDiarias
   };
   const fn = ACOES_[req.acao];
   if (!fn) throw new Error('Ação inválida');
@@ -1485,8 +1559,8 @@ function setup() {
   const fmtRS = '"R$" #,##0.00', fmtDia = 'dd/mm/yyyy', fmtMes = 'mmm/yyyy', fmtHora = 'dd/mm/yyyy hh:mm';
 
   const shRes = prepararAba_(ss, ABA.resumo, ['Mês', 'Receitas', 'Despesas', 'Guardado', 'Saldo', 'Pendente a pagar'], [100, 120, 120, 120, 120, 140]);
-  const shL = prepararAba_(ss, ABA.lanc, COLS.lanc, [90, 90, 85, 220, 140, 110, 80, 110, 85, 150, 80, 70, 160, 180, 130]);
-  const shF = prepararAba_(ss, ABA.fixos, COLS.fixos, [90, 85, 220, 140, 110, 50, 80, 110, 150, 90, 80, 60]);
+  const shL = prepararAba_(ss, ABA.lanc, COLS.lanc, [90, 90, 85, 220, 140, 110, 80, 110, 85, 150, 80, 70, 160, 180, 130, 70]);
+  const shF = prepararAba_(ss, ABA.fixos, COLS.fixos, [90, 85, 220, 140, 110, 50, 80, 110, 150, 90, 80, 60, 80]);
   const shC = prepararAba_(ss, ABA.cat, COLS.cat, [170, 90, 60, 90, 120]);
   const shX = prepararAba_(ss, ABA.cx, COLS.cx, [190, 60, 120, 120]);
   const shP = prepararAba_(ss, ABA.pes, COLS.pes, [120, 230, 150, 90, 80]);
@@ -1909,6 +1983,7 @@ function alertas_(base) {
       return;
     }
     if (g === 'cartao') return; // compra no cartão não vence sozinha (a fatura vence)
+    if (n < 0 && l.qtd != null && l.chave === mes) return; // por diária (ex.: creche): no mês ainda está somando, não "venceu"
     if (n < 0) out.push({ k: 'atr:' + l.id, nivel: 'alto', icone: '⚠️', id: l.id, texto: l.desc + ' ' + brl_(l.valor) + ' venceu dia ' + l.data.getDate() + (l.chave !== mes ? '/' + pad2_(l.data.getMonth() + 1) : '') });
     else if (n <= ALERTA_DIAS) out.push({ k: 'ven:' + l.id + ':' + n, nivel: 'medio', icone: '⏰', id: l.id, texto: l.desc + ' ' + brl_(l.valor) + (n === 0 ? ' vence hoje' : n === 1 ? ' vence amanhã' : ' vence em ' + n + ' dias') });
   });
@@ -2078,7 +2153,10 @@ function semearDemo_() {
   fixo({ tipo: 'Guardar', desc: 'Viagem de férias', valor: 300, dia: 16, quem: 'Casa', cx: 'Viagem' });
   fixo({ desc: 'Sofá novo', cat: 'Compras', valor: 320, dia: 10, quem: 'Casa', inicio: m1, parcelas: 10, pag: 'Cartão' });
 
+  fixo({ desc: 'Creche do pet', cat: 'Pet', valor: 55, dia: 5, quem: 'Casa', pag: 'Pix', diaria: true });
   [m2, m1, hoje, prox].forEach(m => garantirMes_(m, 'demo'));
+  // creche por diária: meses passados com o total, o atual somando aos poucos
+  [[m2, 14], [m1, 12], [hoje, 6]].forEach(x => { const l = lerBase_().lanc.find(y => y.desc === 'Creche do pet' && y.chave === x[0]); if (l) definirDiarias_(l.id, { qtd: x[1] }, 'demo', 'demo'); });
 
   // gastos do dia a dia (só até hoje)
   const d = (ch, dia) => ch + '-' + ('0' + dia).slice(-2);
