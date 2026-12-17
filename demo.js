@@ -655,10 +655,21 @@ function garantirMes_(chave, quem) {
 
 /* ------------------------------------------------------------------ diárias extras (ex.: creche do pet) */
 
+/**
+ * Fixo com diária extra de um lançamento: o fixo ligado a ele ou, se o lançamento veio da
+ * importação/foi lançado à mão, o fixo ativo de mesmo nome (ex.: a creche importada da planilha antiga).
+ */
+function fixoDaDiaria_(fixos, l) {
+  const ligado = l.fixo && l.fixo !== 'IMP' ? fixos.filter(x => x.id === l.fixo)[0] : null;
+  if (ligado) return ligado.diaria ? ligado : null;
+  if (l.tipo !== TIPO.desp) return null;
+  return fixos.filter(x => x.diaria && x.ativo && norm_(x.desc) === norm_(l.desc))[0] || null;
+}
+
 /** Preço da diária extra de um lançamento (vem do fixo). 0 = não tem diária extra. */
 function precoDiaria_(base, l) {
-  const f = l.fixo ? base.fixos.filter(x => x.id === l.fixo)[0] : null;
-  return f && f.diaria ? f.diaria : 0;
+  const f = fixoDaDiaria_(base.fixos, l);
+  return f ? f.diaria : 0;
 }
 
 /**
@@ -938,10 +949,10 @@ function lancOut_(l, nomes) {
 }
 
 /** Lançamento com diária extra: { qtd, preco } (preço vem do fixo), senão null. */
-let FIXOS_DIARIA_ = null; // id do fixo -> preço da diária extra (preenchido em dadosMes_)
+let FIXOS_DIARIA_ = null; // fixos (preenchido em dadosMes_) para achar a diária extra de cada lançamento
 function diariaOut_(l) {
-  const preco = FIXOS_DIARIA_ && l.fixo && FIXOS_DIARIA_[l.fixo];
-  return preco ? { qtd: l.qtd || 0, preco: preco } : null;
+  const f = FIXOS_DIARIA_ ? fixoDaDiaria_(FIXOS_DIARIA_, l) : null;
+  return f ? { qtd: l.qtd || 0, preco: f.diaria } : null;
 }
 
 /** e-mail -> nome da pessoa (para "pago por Pedro") */
@@ -1010,8 +1021,7 @@ function dadosMes_(chave, email) {
   const ini = new Date(hojeD.getFullYear(), hojeD.getMonth(), hojeD.getDate());
   const nomes = nomesPorEmail_(base);
   try { CONTAS_CACHE_ = lerContas_().filter(c => c.ativo); } catch (e) { CONTAS_CACHE_ = null; }
-  FIXOS_DIARIA_ = {};
-  base.fixos.forEach(f => { if (f.diaria) FIXOS_DIARIA_[f.id] = f.diaria; });
+  FIXOS_DIARIA_ = base.fixos;
   // sem cartões: compras no cartão saem dos totais (a fatura já é uma conta do mês)
   const baseRes = p.comCartoes ? base : Object.assign({}, base, { lanc: base.lanc.filter(l => grupoLanc_(l) !== 'cartao') });
   const doMes = base.lanc.filter(l => l.chave === chave);
