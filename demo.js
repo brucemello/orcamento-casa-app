@@ -607,20 +607,17 @@ function salvarFixo_(o, quem, origem) {
   });
 }
 
-/**
- * Marca como pagas as contas ainda pendentes de meses anteriores (ex.: vieram como "a pagar"
- * da planilha antiga). Só despesas e caixinha; compras no cartão e receitas ficam como estão.
- */
-function quitarAntigos_(quem, origem) {
+/** Marca vários lançamentos como pagos de uma vez (ex.: avisos de atraso que você já pagou). */
+function marcarVarios_(ids, quem, origem) {
   return comLock_(() => {
-    const hoje = mesAtual_(), agora = new Date(), sh = aba_(ABA.lanc);
-    const alvo = lerBase_().lanc.filter(l => l.status === 'pendente' && l.chave < hoje &&
-      (l.tipo === TIPO.desp || l.tipo === TIPO.guardar) && grupoLanc_(l) !== 'cartao');
+    const quer = {}; (ids || []).forEach(id => { quer[String(id)] = 1; });
+    const agora = new Date(), sh = aba_(ABA.lanc);
+    const alvo = lerBase_().lanc.filter(l => quer[l.id] && l.status === 'pendente');
     alvo.forEach(l => {
       sh.getRange(l.row, 9).setValue(STATUS.pago);
       sh.getRange(l.row, 14, 1, 2).setValues([[quem, agora]]);
     });
-    if (alvo.length) log_(quem, origem, 'status', 'Lançamentos', '', 'meses anteriores', alvo.length + ' marcados como pagos (' + brl_(soma_(alvo)) + ')');
+    if (alvo.length) log_(quem, origem, 'status', 'Lançamentos', '', alvo.map(l => l.desc).join(', ').slice(0, 200), alvo.length + ' marcados como pagos (' + brl_(soma_(alvo)) + ')');
     return { n: alvo.length, total: soma_(alvo) };
   });
 }
@@ -1171,10 +1168,10 @@ function apiDiariaConfig(id, preco, chave) {
   return dadosMes_(chaveValida_(chave, prefs_()), email);
 }
 
-/** "Já paguei": marca como pagas as contas pendentes de meses anteriores. */
-function apiQuitarAntigos(chave) {
+/** Marca como pagas as contas escolhidas (seleção nos Avisos). */
+function apiMarcarVarios(ids, chave) {
   const email = exigirApp_();
-  const r = quitarAntigos_(email, 'app');
+  const r = marcarVarios_(ids, email, 'app');
   const d = dadosMes_(chaveValida_(chave, prefs_()), email);
   d.msg = r.n + (r.n === 1 ? ' conta marcada como paga' : ' contas marcadas como pagas') + ' (' + brl_(r.total) + ')';
   return d;
@@ -1324,7 +1321,7 @@ function rotear_(req) {
     apiPinStatus: apiPinStatus, apiPinEntrar: apiPinEntrar, apiPinDefinir: apiPinDefinir, apiPinBloquear: apiPinBloquear,
     apiBioRegistrar: apiBioRegistrar, apiBioEntrar: apiBioEntrar, apiBioRemover: apiBioRemover,
     apiPublicar: apiPublicar, apiSair: apiSair, apiAtalhoChave: apiAtalhoChave, apiAtalhoRemover: apiAtalhoRemover,
-    apiSenhaDefinir: apiSenhaDefinir, apiAcerto: apiAcerto, apiConta: apiConta, apiImportar: apiImportar, apiDiarias: apiDiarias, apiDiariaConfig: apiDiariaConfig, apiQuitarAntigos: apiQuitarAntigos
+    apiSenhaDefinir: apiSenhaDefinir, apiAcerto: apiAcerto, apiConta: apiConta, apiImportar: apiImportar, apiDiarias: apiDiarias, apiDiariaConfig: apiDiariaConfig, apiMarcarVarios: apiMarcarVarios
   };
   const fn = ACOES_[req.acao];
   if (!fn) throw new Error('Ação inválida');
@@ -2113,7 +2110,7 @@ function alertas_(base) {
       return;
     }
     if (g === 'cartao') return; // compra no cartão não vence sozinha (a fatura vence)
-    if (n < 0) out.push({ k: 'atr:' + l.id, nivel: 'alto', icone: '⚠️', id: l.id, antigo: l.chave < mes, texto: l.desc + ' ' + brl_(l.valor) + ' venceu dia ' + l.data.getDate() + (l.chave !== mes ? '/' + pad2_(l.data.getMonth() + 1) : '') });
+    if (n < 0) out.push({ k: 'atr:' + l.id, nivel: 'alto', icone: '⚠️', id: l.id, texto: l.desc + ' ' + brl_(l.valor) + ' venceu dia ' + l.data.getDate() + (l.chave !== mes ? '/' + pad2_(l.data.getMonth() + 1) : '') });
     else if (n <= ALERTA_DIAS) out.push({ k: 'ven:' + l.id + ':' + n, nivel: 'medio', icone: '⏰', id: l.id, texto: l.desc + ' ' + brl_(l.valor) + (n === 0 ? ' vence hoje' : n === 1 ? ' vence amanhã' : ' vence em ' + n + ' dias') });
   });
   // limites por categoria

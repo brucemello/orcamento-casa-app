@@ -327,7 +327,7 @@ nav .fab svg{width:28px;height:28px}
 <div class="sync" id="sync">Salvando…</div>
 
 <script src="config.js"></script>
-<script>window.VERSAO_WEB = 'c25da60 · 17/12 16:03';</script>
+<script>window.VERSAO_WEB = 'd3c75fe · 17/12 16:55';</script>
 <script src="api.js"></script>
 <script>
 /* ======================================================================= ícones */
@@ -372,7 +372,7 @@ const KTIPO = { Receita: 'rec', Despesa: 'desp', Guardar: 'cx', Resgatar: 'cx' }
 const PALETA = ['#16a34a', '#0891b2', '#2563eb', '#7c3aed', '#db2777', '#e5484d', '#ea580c', '#f59e0b', '#a16207', '#475569', '#059669', '#94a3b8'];
 const EMOJIS = ['🏠', '💡', '🛒', '🍽️', '🚗', '⛽', '💳', '🏐', '💊', '🎉', '✈️', '👪', '🐶', '👶', '🎓', '📱', '🛍️', '🎁', '☕', '💰', '📈', '🛟', '🐷', '📦'];
 
-let S = { abertos: {}, diaSel: '', d: null, chave: null, tab: 'inicio', periodo: 'mensal', filtro: 'todas', busca: '', oculto: false, form: null };
+let S = { abertos: {}, sel: null, diaSel: '', d: null, chave: null, tab: 'inicio', periodo: 'mensal', filtro: 'todas', busca: '', oculto: false, form: null };
 const QUEM_CASA = 'Casa';
 const pessoasTodas = () => S.d.solo ? S.d.pessoas.filter(p => p.nome === S.d.solo).map(p => ({ nome: p.nome, cor: p.cor }))
   : S.d.pessoas.map(p => ({ nome: p.nome, cor: p.cor })).concat([{ nome: QUEM_CASA, cor: '#64748b' }]);
@@ -535,11 +535,27 @@ function vInicio() {
   const avs = (atual && d.alertas) || [];
   if (avs.length) {
     const cor = { alto: 'var(--desp)', medio: 'var(--warn)', info: 'var(--g1)' };
-    const nAntigos = avs.filter(a => a.antigo).length;
-    h += '<section class="sec"><h2>Avisos <span style="font-size:13px;color:var(--muted);font-weight:600">' + avs.length + '</span></h2><div class="card list">' + avs.slice(0, S.abertos.avisos ? 50 : 4).map(a =>
-      '<div class="row" ' + (a.id ? 'data-edit="' + esc(a.id) + '"' : 'data-cat="' + esc(a.cat || '') + '"') + ' style="border-left:3px solid ' + cor[a.nivel] + '"><span style="font-size:18px">' + a.icone + '</span><div class="nm"><div style="font-weight:600;white-space:normal">' + esc(a.texto) + '</div></div></div>').join('') +
-      (avs.length > 4 ? '<div class="row" data-abrir="avisos" style="justify-content:center;color:var(--g1);font-weight:700">' + (S.abertos.avisos ? 'mostrar menos' : 'ver todos (' + avs.length + ')') + '</div>' : '') +
-      (nAntigos ? '<div class="row" data-quitar="1" style="justify-content:center;color:var(--g1);font-weight:700">✓ Já paguei as ' + nAntigos + ' atrasadas de meses anteriores</div>' : '') + '</div></section>';
+    const pagaveis = avs.filter(a => a.id && a.nivel !== 'info');
+    const sel = S.sel; // null = modo normal; objeto {id: true} = selecionando contas para marcar como pagas
+    const lista = sel ? avs : avs.slice(0, S.abertos.avisos ? 50 : 4);
+    h += '<section class="sec"><h2>Avisos <span style="font-size:13px;color:var(--muted);font-weight:600;margin-left:6px">' + avs.length + '</span>' +
+      (pagaveis.length ? '<button class="chip" data-selmodo="1" style="margin-left:auto;padding:5px 12px">' + (sel ? 'Cancelar' : 'Selecionar') + '</button>' : '') + '</h2><div class="card list">';
+    if (sel) {
+      const n = Object.keys(sel).length;
+      h += '<div class="row" style="justify-content:space-between"><small style="color:var(--muted)">Toque nas contas que você já pagou</small><a data-seltodas="1" style="color:var(--g1);font-weight:700;white-space:nowrap;margin-left:10px">' + (n === pagaveis.length ? 'desmarcar todas' : 'marcar todas') + '</a></div>';
+    }
+    h += lista.map(a => {
+      const pode = sel && a.id && a.nivel !== 'info', on = pode && sel[a.id];
+      const attr = pode ? 'data-selav="' + esc(a.id) + '"' : sel ? '' : (a.id ? 'data-edit="' + esc(a.id) + '"' : 'data-cat="' + esc(a.cat || '') + '"');
+      return '<div class="row" ' + attr + ' style="border-left:3px solid ' + cor[a.nivel] + (sel && !pode ? ';opacity:.45' : '') + '"><span style="font-size:18px">' + a.icone + '</span><div class="nm"><div style="font-weight:600;white-space:normal">' + esc(a.texto) + '</div></div>' +
+        (pode ? '<span class="chk' + (on ? ' on' : '') + '" style="pointer-events:none">' + ic('check', 3) + '</span>' : '') + '</div>';
+    }).join('');
+    if (sel) {
+      const ids = Object.keys(sel), tot = ids.reduce((t, id) => { const l = S.d.lancamentos.concat(S.d.proximos).find(x => x.id === id); return t + (l ? l.valor : 0); }, 0);
+      h += '<div class="row" style="justify-content:center"><button class="btn" data-selpagar="1"' + (ids.length ? '' : ' disabled') + ' style="margin:0">' +
+        (ids.length ? 'Já paguei ' + ids.length + (ids.length === 1 ? ' conta' : ' contas') + (tot ? ' · ' + brl(tot) : '') : 'Selecione as contas pagas') + '</button></div>';
+    } else if (avs.length > 4) h += '<div class="row" data-abrir="avisos" style="justify-content:center;color:var(--g1);font-weight:700">' + (S.abertos.avisos ? 'mostrar menos' : 'ver todos (' + avs.length + ')') + '</div>';
+    h += '</div></section>';
   }
   // disponível x falta pagar (mês exibido)
   const lsTot = d.prefs.comCartoes ? d.lancamentos : d.lancamentos.filter(l => l.grupo !== 'cartao');
@@ -1347,14 +1363,21 @@ function marcar(id) {
 
 /* ======================================================================= eventos */
 document.addEventListener('click', e => {
-  const t = e.target.closest('button,[data-edit],[data-fixo],[data-cat],[data-cxedit],[data-pes],[data-catedit],[data-reload],[data-go],a[data-novo],a[data-novofixo],a[data-movcx],[data-pinset],[data-pinoff],[data-pinlock],[data-publicar],[data-recarregar],[data-bioon],[data-biooff],[data-sair],[data-atualizarweb],[data-atalho],[data-senha],[data-share],[data-compart],[data-tema],[data-acerto],[data-acertoedit],[data-salvaracerto],[data-delacerto],[data-div],[data-dia],[data-novovenc],[data-novolanc],a[data-pref],a[data-per],[data-contaver],[data-conta],[data-tipoconta],[data-salvarconta],[data-delconta],a[data-lancfat],[data-pagconta],[data-abrir],[data-importar],[data-impconta],[data-impinv],[data-impmarca],[data-impgravar],[data-dstep],[data-diacfg],[data-diaativar],[data-quitar]');
+  const t = e.target.closest('button,[data-edit],[data-fixo],[data-cat],[data-cxedit],[data-pes],[data-catedit],[data-reload],[data-go],a[data-novo],a[data-novofixo],a[data-movcx],[data-pinset],[data-pinoff],[data-pinlock],[data-publicar],[data-recarregar],[data-bioon],[data-biooff],[data-sair],[data-atualizarweb],[data-atalho],[data-senha],[data-share],[data-compart],[data-tema],[data-acerto],[data-acertoedit],[data-salvaracerto],[data-delacerto],[data-div],[data-dia],[data-novovenc],[data-novolanc],a[data-pref],a[data-per],[data-contaver],[data-conta],[data-tipoconta],[data-salvarconta],[data-delconta],a[data-lancfat],[data-pagconta],[data-abrir],[data-importar],[data-impconta],[data-impinv],[data-impmarca],[data-impgravar],[data-dstep],[data-diacfg],[data-diaativar],[data-selmodo],[data-selav],[data-seltodas],[data-selpagar]');
   if (!t) return;
   const ds = t.dataset;
   if (ds.pay) { e.stopPropagation(); return marcar(ds.pay); }
-  if (ds.quitar) {
-    const n = S.d.alertas.filter(a => a.antigo).length;
-    if (!confirm('Marcar como pagas as ' + n + ' contas atrasadas de meses anteriores?\n\nUse se você já pagou e só não tinha marcado (ex.: vieram da planilha antiga). As do mês atual não mudam.')) return;
-    return call('apiQuitarAntigos', S.chave).then(d => { aplicar(d); toast(d.msg + ' ✓'); });
+  if (ds.selmodo) { S.sel = S.sel ? null : {}; return render(); }
+  if (ds.selav) { if (S.sel[ds.selav]) delete S.sel[ds.selav]; else S.sel[ds.selav] = true; return render(); }
+  if (ds.seltodas) {
+    const ids = S.d.alertas.filter(a => a.id && a.nivel !== 'info').map(a => a.id);
+    S.sel = Object.keys(S.sel).length === ids.length ? {} : ids.reduce((m, id) => (m[id] = true, m), {});
+    return render();
+  }
+  if (ds.selpagar) {
+    const ids = Object.keys(S.sel || {}); if (!ids.length) return;
+    t.disabled = true;
+    return call('apiMarcarVarios', ids, S.chave).then(d => { S.sel = null; aplicar(d); toast(d.msg + ' ✓'); }, () => { t.disabled = false; });
   }
   if (ds.diacfg) { lerCampos(); S.form.o.cfgDiaria = true; return drawLanc(false); }
   if (ds.diaativar) {
