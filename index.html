@@ -327,7 +327,7 @@ nav .fab svg{width:28px;height:28px}
 <div class="sync" id="sync">Salvando…</div>
 
 <script src="config.js"></script>
-<script>window.VERSAO_WEB = 'b39e146 · 16/12 22:23';</script>
+<script>window.VERSAO_WEB = 'c25da60 · 17/12 16:03';</script>
 <script src="api.js"></script>
 <script>
 /* ======================================================================= ícones */
@@ -535,9 +535,11 @@ function vInicio() {
   const avs = (atual && d.alertas) || [];
   if (avs.length) {
     const cor = { alto: 'var(--desp)', medio: 'var(--warn)', info: 'var(--g1)' };
+    const nAntigos = avs.filter(a => a.antigo).length;
     h += '<section class="sec"><h2>Avisos <span style="font-size:13px;color:var(--muted);font-weight:600">' + avs.length + '</span></h2><div class="card list">' + avs.slice(0, S.abertos.avisos ? 50 : 4).map(a =>
       '<div class="row" ' + (a.id ? 'data-edit="' + esc(a.id) + '"' : 'data-cat="' + esc(a.cat || '') + '"') + ' style="border-left:3px solid ' + cor[a.nivel] + '"><span style="font-size:18px">' + a.icone + '</span><div class="nm"><div style="font-weight:600;white-space:normal">' + esc(a.texto) + '</div></div></div>').join('') +
-      (avs.length > 4 ? '<div class="row" data-abrir="avisos" style="justify-content:center;color:var(--g1);font-weight:700">' + (S.abertos.avisos ? 'mostrar menos' : 'ver todos (' + avs.length + ')') + '</div>' : '') + '</div></section>';
+      (avs.length > 4 ? '<div class="row" data-abrir="avisos" style="justify-content:center;color:var(--g1);font-weight:700">' + (S.abertos.avisos ? 'mostrar menos' : 'ver todos (' + avs.length + ')') + '</div>' : '') +
+      (nAntigos ? '<div class="row" data-quitar="1" style="justify-content:center;color:var(--g1);font-weight:700">✓ Já paguei as ' + nAntigos + ' atrasadas de meses anteriores</div>' : '') + '</div></section>';
   }
   // disponível x falta pagar (mês exibido)
   const lsTot = d.prefs.comCartoes ? d.lancamentos : d.lancamentos.filter(l => l.grupo !== 'cartao');
@@ -1345,10 +1347,15 @@ function marcar(id) {
 
 /* ======================================================================= eventos */
 document.addEventListener('click', e => {
-  const t = e.target.closest('button,[data-edit],[data-fixo],[data-cat],[data-cxedit],[data-pes],[data-catedit],[data-reload],[data-go],a[data-novo],a[data-novofixo],a[data-movcx],[data-pinset],[data-pinoff],[data-pinlock],[data-publicar],[data-recarregar],[data-bioon],[data-biooff],[data-sair],[data-atualizarweb],[data-atalho],[data-senha],[data-share],[data-compart],[data-tema],[data-acerto],[data-acertoedit],[data-salvaracerto],[data-delacerto],[data-div],[data-dia],[data-novovenc],[data-novolanc],a[data-pref],a[data-per],[data-contaver],[data-conta],[data-tipoconta],[data-salvarconta],[data-delconta],a[data-lancfat],[data-pagconta],[data-abrir],[data-importar],[data-impconta],[data-impinv],[data-impmarca],[data-impgravar],[data-dstep],[data-diacfg],[data-diaativar]');
+  const t = e.target.closest('button,[data-edit],[data-fixo],[data-cat],[data-cxedit],[data-pes],[data-catedit],[data-reload],[data-go],a[data-novo],a[data-novofixo],a[data-movcx],[data-pinset],[data-pinoff],[data-pinlock],[data-publicar],[data-recarregar],[data-bioon],[data-biooff],[data-sair],[data-atualizarweb],[data-atalho],[data-senha],[data-share],[data-compart],[data-tema],[data-acerto],[data-acertoedit],[data-salvaracerto],[data-delacerto],[data-div],[data-dia],[data-novovenc],[data-novolanc],a[data-pref],a[data-per],[data-contaver],[data-conta],[data-tipoconta],[data-salvarconta],[data-delconta],a[data-lancfat],[data-pagconta],[data-abrir],[data-importar],[data-impconta],[data-impinv],[data-impmarca],[data-impgravar],[data-dstep],[data-diacfg],[data-diaativar],[data-quitar]');
   if (!t) return;
   const ds = t.dataset;
   if (ds.pay) { e.stopPropagation(); return marcar(ds.pay); }
+  if (ds.quitar) {
+    const n = S.d.alertas.filter(a => a.antigo).length;
+    if (!confirm('Marcar como pagas as ' + n + ' contas atrasadas de meses anteriores?\n\nUse se você já pagou e só não tinha marcado (ex.: vieram da planilha antiga). As do mês atual não mudam.')) return;
+    return call('apiQuitarAntigos', S.chave).then(d => { aplicar(d); toast(d.msg + ' ✓'); });
+  }
   if (ds.diacfg) { lerCampos(); S.form.o.cfgDiaria = true; return drawLanc(false); }
   if (ds.diaativar) {
     const o = S.form.o, txt = String(($('#fDiaPreco') || {}).value || '').replace(/[^\d,.]/g, '');
