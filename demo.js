@@ -1519,8 +1519,33 @@ function lancarAtalho_(req) {
 function registrarDisparo_(req, resultado) {
   let l = [];
   try { l = JSON.parse(propsUsuario_().getProperty('ATK_LOG') || '[]'); } catch (e) { }
-  l.unshift({ em: Utilities.formatDate(new Date(), tz_(), 'dd/MM HH:mm'), loja: String(req.loja || '').slice(0, 40), valor: String(req.valor == null ? '' : req.valor).slice(0, 20), r: String(resultado).slice(0, 80) });
+  l.unshift({ em: Utilities.formatDate(new Date(), tz_(), 'dd/MM HH:mm'), loja: String(req.loja || (req.texto ? '“' + String(req.texto).replace(/\s+/g, ' ').slice(0, 60) + '”' : '')).slice(0, 64), valor: String(req.valor == null ? '' : req.valor).slice(0, 20), r: String(resultado).slice(0, 80) });
   propsUsuario_().setProperty('ATK_LOG', JSON.stringify(l.slice(0, 10)));
+}
+
+/**
+ * Lê uma notificação de Pix. Ex.:
+ *  "Pix enviado: você enviou R$ 50,00 para MARIA SILVA"   ·   "Você fez um Pix de R$ 120,00 para Padaria X"
+ *  "Pix realizado. Valor: R$ 45,90. Para: Mercado Bom Preço"
+ *  "Pix recebido: você recebeu R$ 300,00 de JOAO PEREIRA" · "Você recebeu um Pix de FULANO no valor de R$ 80,00"
+ * Devolve { pix: 'saiu'|'entrou', valor, nome }, { ignorar: true } (agendado, devolvido…) ou null se não é Pix.
+ */
+function lerPix_(texto) {
+  const t = String(texto || '').replace(/\s+/g, ' ').trim(), n = norm_(t);
+  if (!/\bpix\b/.test(n)) return null;
+  if (/agendad|cancelad|devolu|devolvid|estorn|nao (foi )?(realizad|conclu|efetuad)|falh|recusad|limite|chave pix|cadastr|cobranca|qr ?code gerado|aguardando/.test(n)) return { ignorar: true };
+  let dir = '';
+  if (/pix recebido|recebeu|recebido de|caiu|chegou um pix/.test(n)) dir = 'entrou';
+  else if (/enviad|enviou|realizad|efetuad|pagou|pagamento|fez um pix|fez pix|transferiu|feito/.test(n)) dir = 'saiu';
+  if (!dir) return null;
+  const mv = t.match(/R\$\s?(\d{1,3}(?:\.\d{3})*,\d{2}|\d+(?:[.,]\d{2})?)/);
+  if (!mv) return null;
+  const fim = '(?=\\s+(?:no valor|em \\d|dia \\d|às \\d|as \\d|com sucesso|cpf|cnpj)|\\s*[.,;!(:]|\\s+-\\s|$)';
+  let nome = '';
+  const achar = re => { const r = new RegExp(re, 'gi'); let m; while ((m = r.exec(t))) { if (!/^r\$/i.test(m[1]) && /[a-zà-ú]/i.test(m[1])) return m[1]; } return ''; };
+  nome = dir === 'saiu' ? achar('\\bpara:?\\s+(.+?)' + fim) : (achar('\\b(?:de|remetente):?\\s+(.+?)' + fim) || achar('\\bpor\\s+(.+?)' + fim));
+  nome = nome.replace(/\b(?:um|uma)\s+pix\b.*$/i, '').replace(/[*]{2,}.*$/, '').replace(/[.,;:]+$/, '').trim();
+  return { pix: dir, valor: mv[1], nome: nome };
 }
 
 /**
@@ -1547,9 +1572,32 @@ function lerNotificacao_(texto) {
   return { valor: mv[1], loja: loja || 'Compra no cartão', cartao: mc ? 'final ' + mc[1] : '' };
 }
 
+/** Pix enviado = despesa "Pix para Fulano"; recebido = receita "Pix de Fulano". Pix entre vocês/suas contas é ignorado. */
+function lancarPix_(pix, req, email) {
+  const valor = valorLivre_(pix.valor);
+  if (!valor) throw new Error('Valor do Pix não encontrado.');
+  const base = lerBase_(), eu = base.pes.filter(p => p.emails.indexOf(email) >= 0)[0];
+  const nome = pix.nome ? nomeLoja_(pix.nome) : '';
+  // transferência entre vocês (ou entre as suas contas): nome de alguém da aba Pessoas
+  const primeiro = norm_(nome).split(' ')[0];
+  if (primeiro && base.pes.some(p => norm_(p.nome).split(' ')[0] === primeiro)) return { ok: true, msg: 'Ignorado (Pix entre vocês: ' + nome + ')' };
+  const entrou = pix.pix === 'entrou';
+  const c = CacheService.getScriptCache(), kd = 'atk_' + hashHex_(email + ':' + (entrou ? 'rec:' : '') + valor).slice(0, 24);
+  const desc = entrou ? 'Pix de ' + (nome || 'alguém') : 'Pix para ' + (nome || 'alguém');
+  if (c.get(kd)) return { ok: true, msg: 'Já lançado: ' + desc + ' ' + brl_(valor) };
+  c.put(kd, '1', 900);
+  const tipo = entrou ? TIPO.rec : TIPO.desp;
+  salvarLanc_({ tipo: tipo, desc: desc, cat: entrou ? categoriaPara_(nome, TIPO.rec) : categoriaPara_(nome || desc, TIPO.desp), valor: valor, data: new Date(),
+    quem: eu ? eu.nome : CASA, pag: ('Pix ' + String(req.app || '').trim()).trim().slice(0, 40), status: 'pago' }, email, 'pix');
+  return { ok: true, msg: '✅ ' + desc + ' ' + brl_(valor) + ' lançado' };
+}
+
 function lancarAtalhoValido_(req, email) {
   if (req.texto && !req.valor) {
-    const lido = lerNotificacao_(String(req.titulo || '') + ' ' + String(req.texto));
+    const txt = String(req.titulo || '') + ' ' + String(req.texto);
+    const pix = lerPix_(txt);
+    if (pix) return pix.ignorar ? { ok: true, msg: 'Ignorado (Pix agendado/devolvido)' } : lancarPix_(pix, req, email);
+    const lido = lerNotificacao_(txt);
     if (!lido) return { ok: true, msg: 'Ignorado (não é compra)' };
     req.valor = lido.valor; req.loja = lido.loja;
     req.cartao = [String(req.app || '').trim(), lido.cartao].filter(String).join(' ') || req.cartao;

@@ -327,7 +327,7 @@ nav .fab svg{width:28px;height:28px}
 <div class="sync" id="sync">Salvando…</div>
 
 <script src="config.js"></script>
-<script>window.VERSAO_WEB = '6b3bc57 · 16/12 22:03';</script>
+<script>window.VERSAO_WEB = 'b39e146 · 16/12 22:23';</script>
 <script src="api.js"></script>
 <script>
 /* ======================================================================= ícones */
@@ -1111,7 +1111,7 @@ function atalhoHtml(chave) {
     'Depois, se o conteúdo retornado pelo URL contiver ✅, mostre uma notificação com esse conteúdo. Nome do atalho: Banco → Orçamento';
   h += '<div class="f"><label>' + (chave ? '4' : '2') + '. Para pegar QUALQUER compra (Uber, iFood, online, cartão físico): notificação do banco</label><textarea readonly style="width:100%;min-height:120px;border:1px solid var(--line);background:var(--bg);border-radius:12px;padding:10px;font:inherit;font-size:12px;color:inherit">' + esc(prompt2) + '</textarea>' +
     '<button class="chip on" style="margin-top:8px" data-copiar="' + esc(prompt2) + '">Copiar texto</button>' +
-    '<div class="note" style="margin-top:8px">Precisa das notificações de compra ligadas no app do banco. Pode usar os dois atalhos juntos: a mesma compra (mesmo valor em 15 min) não é lançada duas vezes. Notificações que não são compra (Pix recebido, fatura, propaganda) são ignoradas.</div></div>';
+    '<div class="note" style="margin-top:8px">Precisa das notificações de compra ligadas no app do banco. Pode usar os dois atalhos juntos: a mesma compra (mesmo valor em 15 min) não é lançada duas vezes. <b>Pix</b> também entra: enviado vira despesa ("Pix para Fulano") e recebido vira receita ("Pix de Fulano"); Pix entre vocês ou entre as suas contas é ignorado. Fatura e propaganda são ignoradas.</div></div>';
   h += '<ol style="padding-left:20px;margin:0 0 14px;line-height:1.55;font-size:14px">' +
     '<li>Abra <b>Atalhos</b> › <b>+</b> (novo atalho) e cole o texto em <b>Descrever um Atalho</b>.</li>' +
     '<li>Confira: no topo o gatilho <b>"Quando um cartão ou passe da Carteira for tocado"</b> com seus cartões marcados; embaixo <b>Obter conteúdo do URL</b> (POST, JSON) com os campos <code>acao</code>, <code>chave</code>, <code>valor</code>, <code>loja</code>, <code>cartao</code>.</li>' +
