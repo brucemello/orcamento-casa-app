@@ -327,7 +327,7 @@ nav .fab svg{width:28px;height:28px}
 <div class="sync" id="sync">Salvando…</div>
 
 <script src="config.js"></script>
-<script>window.VERSAO_WEB = '349816f · 16/12 21:37';</script>
+<script>window.VERSAO_WEB = '6b3bc57 · 16/12 22:03';</script>
 <script src="api.js"></script>
 <script>
 /* ======================================================================= ícones */
@@ -923,7 +923,7 @@ function drawLanc(novo) {
   if (!o.diaria && !novo && o.tipo === 'Despesa') {
     h += o.cfgDiaria
       ? '<div class="extra" style="flex-wrap:wrap"><div class="tx"><b>Diária extra</b><small>Valor de cada diária a mais (ex.: pernoite). Vale para todos os meses desta conta.</small></div>' +
-        '<input class="num" id="fDiaPreco" inputmode="numeric" value="' + brl(o.diaPreco || 0) + '" style="flex:1 1 100%">' +
+        '<div class="f" style="flex:1 1 100%;margin:0"><input class="num" id="fDiaPreco" inputmode="decimal" value="' + (o.diaPreco ? String(o.diaPreco).replace('.', ',') : '') + '" placeholder="Ex.: 105,00" autocomplete="off"></div>' +
         '<button class="btn" data-diaativar="1" style="flex:1 1 100%;width:auto;height:auto;border-radius:14px;font-size:16px;background:var(--g1);border-color:var(--g1);color:#fff">Ativar diária extra</button></div>'
       : '<button class="chip" data-diacfg="1" style="display:block;margin:-6px auto 14px">🗓️ Tem diária extra? Toque aqui</button>';
   }
@@ -960,7 +960,7 @@ function drawLanc(novo) {
   h += '<button class="btn" data-save="lanc">' + (novo ? 'Adicionar' : 'Salvar') + '</button>';
   if (!novo) h += compartilharHtml(textoLanc(Object.assign({}, S.d.lancamentos.concat(S.d.proximos).find(x => x.id === o.id) || o))) + '<button class="btn ghost" data-del="lanc" style="margin-top:10px">Excluir lançamento</button>';
   abrir(h);
-  ligarValor('#fValor', 'valor'); ligarValor('#fDiaPreco', 'diaPreco');
+  ligarValor('#fValor', 'valor');
   const fp = $('#fParte');
   if (fp) {
     if (!o.dividir.parte) o.dividir.parte = Math.round((o.valor || 0) * 50) / 100;
@@ -1351,7 +1351,8 @@ document.addEventListener('click', e => {
   if (ds.pay) { e.stopPropagation(); return marcar(ds.pay); }
   if (ds.diacfg) { lerCampos(); S.form.o.cfgDiaria = true; return drawLanc(false); }
   if (ds.diaativar) {
-    const o = S.form.o;
+    const o = S.form.o, txt = String(($('#fDiaPreco') || {}).value || '').replace(/[^\d,.]/g, '');
+    o.diaPreco = parseFloat(txt.indexOf(',') >= 0 ? txt.replace(/\./g, '').replace(',', '.') : txt) || 0; // "105" = R$ 105,00
     if (!(o.diaPreco > 0)) return toast('Informe o valor da diária extra', true);
     t.disabled = true;
     return call('apiDiariaConfig', o.id, o.diaPreco, S.chave).then(d => {
