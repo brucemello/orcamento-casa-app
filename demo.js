@@ -693,6 +693,25 @@ function definirDiarias_(id, o, quem, origem) {
   });
 }
 
+/**
+ * Liga a diária extra a partir de um lançamento: grava o preço no fixo dele
+ * (o ligado ou, para os importados, o fixo ativo de mesmo nome).
+ */
+function configurarDiaria_(id, preco, quem, origem) {
+  return comLock_(() => {
+    const base = lerBase_(), l = base.lanc.filter(x => x.id === id)[0];
+    if (!l) throw new Error('Lançamento não encontrado.');
+    const p = Math.abs(num_(preco));
+    if (!p) throw new Error('Informe o valor da diária extra.');
+    const ligado = l.fixo && l.fixo !== 'IMP' ? base.fixos.filter(x => x.id === l.fixo)[0] : null;
+    const f = ligado || base.fixos.filter(x => x.ativo && x.tipo === TIPO.desp && norm_(x.desc) === norm_(l.desc))[0];
+    if (!f) throw new Error('Não achei a conta fixa "' + l.desc + '" em Planejamento. Crie o fixo e ligue "Tem diária extra" nele.');
+    aba_(ABA.fixos).getRange(f.row, 13).setValue(p);
+    log_(quem, origem, 'diária extra', 'Fixos', f.id, f.desc, brl_(p) + ' por diária');
+    return f.id;
+  });
+}
+
 /** Planilhas criadas antes das diárias: cria os cabeçalhos das colunas novas (uma vez). */
 function garantirColunas_() {
   const sp = PropertiesService.getScriptProperties(), marca = 'lanc' + COLS.lanc.length + 'fixos' + COLS.fixos.length;
@@ -1127,6 +1146,13 @@ function apiDiarias(id, o, chave) {
   return dadosMes_(chaveValida_(chave, prefs_()), email);
 }
 
+/** Liga a diária extra direto pela despesa do mês (grava o preço no fixo dela). */
+function apiDiariaConfig(id, preco, chave) {
+  const email = exigirApp_();
+  configurarDiaria_(id, preco, email, 'app');
+  return dadosMes_(chaveValida_(chave, prefs_()), email);
+}
+
 /** tipo: lanc | fixo | cat | cx | pes */
 function apiSalvar(tipo, o, chave) {
   const email = exigirApp_();
@@ -1271,7 +1297,7 @@ function rotear_(req) {
     apiPinStatus: apiPinStatus, apiPinEntrar: apiPinEntrar, apiPinDefinir: apiPinDefinir, apiPinBloquear: apiPinBloquear,
     apiBioRegistrar: apiBioRegistrar, apiBioEntrar: apiBioEntrar, apiBioRemover: apiBioRemover,
     apiPublicar: apiPublicar, apiSair: apiSair, apiAtalhoChave: apiAtalhoChave, apiAtalhoRemover: apiAtalhoRemover,
-    apiSenhaDefinir: apiSenhaDefinir, apiAcerto: apiAcerto, apiConta: apiConta, apiImportar: apiImportar, apiDiarias: apiDiarias
+    apiSenhaDefinir: apiSenhaDefinir, apiAcerto: apiAcerto, apiConta: apiConta, apiImportar: apiImportar, apiDiarias: apiDiarias, apiDiariaConfig: apiDiariaConfig
   };
   const fn = ACOES_[req.acao];
   if (!fn) throw new Error('Ação inválida');

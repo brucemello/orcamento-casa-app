@@ -327,7 +327,7 @@ nav .fab svg{width:28px;height:28px}
 <div class="sync" id="sync">Salvando…</div>
 
 <script src="config.js"></script>
-<script>window.VERSAO_WEB = '357af17 · 16/12 21:21';</script>
+<script>window.VERSAO_WEB = '349816f · 16/12 21:37';</script>
 <script src="api.js"></script>
 <script>
 /* ======================================================================= ícones */
@@ -920,6 +920,13 @@ function drawLanc(novo) {
   h += '<div class="seg">' + [['Despesa', 'desp', 'Despesa'], ['Receita', 'rec', 'Receita'], ['Guardar', 'cx', 'Caixinha']].map(t =>
     '<button class="' + t[1] + (k === t[1] ? ' on' : '') + '" data-tipo="' + t[0] + '">' + t[2] + '</button>').join('') + '</div>';
   h += '<input class="amount num ' + k + '" id="fValor" inputmode="numeric" value="' + brl(o.valor) + '" autocomplete="off">';
+  if (!o.diaria && !novo && o.tipo === 'Despesa') {
+    h += o.cfgDiaria
+      ? '<div class="extra" style="flex-wrap:wrap"><div class="tx"><b>Diária extra</b><small>Valor de cada diária a mais (ex.: pernoite). Vale para todos os meses desta conta.</small></div>' +
+        '<input class="num" id="fDiaPreco" inputmode="numeric" value="' + brl(o.diaPreco || 0) + '" style="flex:1 1 100%">' +
+        '<button class="btn" data-diaativar="1" style="flex:1 1 100%;width:auto;height:auto;border-radius:14px;font-size:16px;background:var(--g1);border-color:var(--g1);color:#fff">Ativar diária extra</button></div>'
+      : '<button class="chip" data-diacfg="1" style="display:block;margin:-6px auto 14px">🗓️ Tem diária extra? Toque aqui</button>';
+  }
   if (o.diaria) h += '<div class="extra"><div class="tx"><b>Diárias extras</b><small>' + brl(o.diaria.preco) + ' cada · somam no valor do mês</small></div>' +
     '<button data-dstep="-1" aria-label="Tirar uma diária">−</button><span class="q num" id="dQtd">' + (o.qtd || 0) + '</span><button data-dstep="1" aria-label="Somar uma diária">+</button></div>';
   h += whomPicker(o, k === 'rec' ? 'De quem é a receita?' : k === 'cx' ? 'Quem está guardando?' : 'De quem é a despesa?');
@@ -953,7 +960,7 @@ function drawLanc(novo) {
   h += '<button class="btn" data-save="lanc">' + (novo ? 'Adicionar' : 'Salvar') + '</button>';
   if (!novo) h += compartilharHtml(textoLanc(Object.assign({}, S.d.lancamentos.concat(S.d.proximos).find(x => x.id === o.id) || o))) + '<button class="btn ghost" data-del="lanc" style="margin-top:10px">Excluir lançamento</button>';
   abrir(h);
-  ligarValor('#fValor', 'valor');
+  ligarValor('#fValor', 'valor'); ligarValor('#fDiaPreco', 'diaPreco');
   const fp = $('#fParte');
   if (fp) {
     if (!o.dividir.parte) o.dividir.parte = Math.round((o.valor || 0) * 50) / 100;
@@ -1338,10 +1345,20 @@ function marcar(id) {
 
 /* ======================================================================= eventos */
 document.addEventListener('click', e => {
-  const t = e.target.closest('button,[data-edit],[data-fixo],[data-cat],[data-cxedit],[data-pes],[data-catedit],[data-reload],[data-go],a[data-novo],a[data-novofixo],a[data-movcx],[data-pinset],[data-pinoff],[data-pinlock],[data-publicar],[data-recarregar],[data-bioon],[data-biooff],[data-sair],[data-atualizarweb],[data-atalho],[data-senha],[data-share],[data-compart],[data-tema],[data-acerto],[data-acertoedit],[data-salvaracerto],[data-delacerto],[data-div],[data-dia],[data-novovenc],[data-novolanc],a[data-pref],a[data-per],[data-contaver],[data-conta],[data-tipoconta],[data-salvarconta],[data-delconta],a[data-lancfat],[data-pagconta],[data-abrir],[data-importar],[data-impconta],[data-impinv],[data-impmarca],[data-impgravar],[data-dstep]');
+  const t = e.target.closest('button,[data-edit],[data-fixo],[data-cat],[data-cxedit],[data-pes],[data-catedit],[data-reload],[data-go],a[data-novo],a[data-novofixo],a[data-movcx],[data-pinset],[data-pinoff],[data-pinlock],[data-publicar],[data-recarregar],[data-bioon],[data-biooff],[data-sair],[data-atualizarweb],[data-atalho],[data-senha],[data-share],[data-compart],[data-tema],[data-acerto],[data-acertoedit],[data-salvaracerto],[data-delacerto],[data-div],[data-dia],[data-novovenc],[data-novolanc],a[data-pref],a[data-per],[data-contaver],[data-conta],[data-tipoconta],[data-salvarconta],[data-delconta],a[data-lancfat],[data-pagconta],[data-abrir],[data-importar],[data-impconta],[data-impinv],[data-impmarca],[data-impgravar],[data-dstep],[data-diacfg],[data-diaativar]');
   if (!t) return;
   const ds = t.dataset;
   if (ds.pay) { e.stopPropagation(); return marcar(ds.pay); }
+  if (ds.diacfg) { lerCampos(); S.form.o.cfgDiaria = true; return drawLanc(false); }
+  if (ds.diaativar) {
+    const o = S.form.o;
+    if (!(o.diaPreco > 0)) return toast('Informe o valor da diária extra', true);
+    t.disabled = true;
+    return call('apiDiariaConfig', o.id, o.diaPreco, S.chave).then(d => {
+      aplicar(d); toast('Diária extra ativada ✓');
+      const l = d.lancamentos.concat(d.proximos).find(x => x.id === o.id); if (l) formLanc(l);
+    }, () => { t.disabled = false; });
+  }
   if (ds.dstep) {
     const o = S.form.o, novo = Math.max(0, (o.qtd || 0) + (+ds.dstep));
     if (novo === (o.qtd || 0)) return;
