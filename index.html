@@ -343,7 +343,7 @@ nav .fab svg{width:28px;height:28px}
 <div class="sync" id="sync">Salvando…</div>
 
 <script src="config.js"></script>
-<script>window.VERSAO_WEB = '639979f · 18/12 15:22';</script>
+<script>window.VERSAO_WEB = '9664dcc · 18/12 15:34';</script>
 <script src="api.js"></script>
 <script>
 /* ======================================================================= ícones */
@@ -968,9 +968,13 @@ function drawLanc(novo) {
   h += '<div class="seg">' + [['Despesa', 'desp', 'Despesa'], ['Receita', 'rec', 'Receita'], ['Guardar', 'cx', 'Caixinha']].map(t =>
     '<button class="' + t[1] + (k === t[1] ? ' on' : '') + '" data-tipo="' + t[0] + '">' + t[2] + '</button>').join('') + '</div>';
   h += '<input class="amount num ' + k + '" id="fValor" inputmode="numeric" value="' + brl(o.valor) + '" autocomplete="off">';
-  if (novo) h += '<div class="pills" style="justify-content:center;margin:-6px 0 14px">' +
-    '<label class="chip" style="cursor:pointer">🧾 Ler comprovante<input type="file" accept="image/*" id="fComp" hidden></label>' +
+  if (k !== 'cx') h += '<div class="pills" style="justify-content:center;margin:-6px 0 14px">' +
+    '<label class="chip" style="cursor:pointer">🧾 ' + (novo ? 'Ler comprovante' : (o.status === 'pago' ? 'Ler comprovante' : 'Ler comprovante e marcar paga')) + '<input type="file" accept="image/*" id="fComp" hidden></label>' +
     (navigator.clipboard && navigator.clipboard.read ? '<button class="chip" data-colarcomp="1">📋 Colar print</button>' : '') + '</div>';
+  // lançamento novo lido de comprovante: já existe conta pendente parecida? usar ela em vez de criar outra
+  const comp = novo && S.form.comp;
+  if (comp && comp.parecidos && comp.parecidos.length) h += '<div class="note">🔎 <b>Já existe conta pendente parecida</b> — use ela para não lançar duas vezes:' +
+    comp.parecidos.map(l => '<div style="display:flex;align-items:center;gap:8px;margin-top:8px"><span style="flex:1"><b>' + esc(l.desc) + '</b> <span class="money">' + brl(l.valor) + '</span><br><small>dia ' + l.dia + '/' + l.data.slice(5, 7) + ' · pendente</small></span><button class="chip on" data-compusar="' + esc(l.id) + '">Usar esta</button></div>').join('') + '</div>';
   if (!o.diaria && !novo && o.tipo === 'Despesa') {
     h += o.cfgDiaria
       ? '<div class="extra" style="flex-wrap:wrap"><div class="tx"><b>Diária extra</b><small>Valor de cada diária a mais (ex.: pernoite). Vale para todos os meses desta conta.</small></div>' +
@@ -1396,10 +1400,14 @@ function marcar(id) {
 
 /* ======================================================================= eventos */
 document.addEventListener('click', e => {
-  const t = e.target.closest('button,[data-edit],[data-fixo],[data-cat],[data-cxedit],[data-pes],[data-catedit],[data-reload],[data-go],a[data-novo],a[data-novofixo],a[data-movcx],[data-pinset],[data-pinoff],[data-pinlock],[data-publicar],[data-recarregar],[data-bioon],[data-biooff],[data-sair],[data-atualizarweb],[data-atalho],[data-senha],[data-share],[data-compart],[data-tema],[data-acerto],[data-acertoedit],[data-salvaracerto],[data-delacerto],[data-div],[data-dia],[data-novovenc],[data-novolanc],a[data-pref],a[data-per],[data-contaver],[data-conta],[data-tipoconta],[data-salvarconta],[data-delconta],a[data-lancfat],[data-pagconta],[data-abrir],[data-importar],[data-impconta],[data-impinv],[data-impmarca],[data-impgravar],[data-dstep],[data-diacfg],[data-diaativar],[data-selmodo],[data-selav],[data-seltodas],[data-selpagar],[data-colarcomp],[data-agex],[data-agenv],[data-agmic],[data-aglimpar],[data-agchave]');
+  const t = e.target.closest('button,[data-edit],[data-fixo],[data-cat],[data-cxedit],[data-pes],[data-catedit],[data-reload],[data-go],a[data-novo],a[data-novofixo],a[data-movcx],[data-pinset],[data-pinoff],[data-pinlock],[data-publicar],[data-recarregar],[data-bioon],[data-biooff],[data-sair],[data-atualizarweb],[data-atalho],[data-senha],[data-share],[data-compart],[data-tema],[data-acerto],[data-acertoedit],[data-salvaracerto],[data-delacerto],[data-div],[data-dia],[data-novovenc],[data-novolanc],a[data-pref],a[data-per],[data-contaver],[data-conta],[data-tipoconta],[data-salvarconta],[data-delconta],a[data-lancfat],[data-pagconta],[data-abrir],[data-importar],[data-impconta],[data-impinv],[data-impmarca],[data-impgravar],[data-dstep],[data-diacfg],[data-diaativar],[data-selmodo],[data-selav],[data-seltodas],[data-selpagar],[data-colarcomp],[data-agex],[data-agenv],[data-agmic],[data-aglimpar],[data-agchave],[data-compusar]');
   if (!t) return;
   const ds = t.dataset;
   if (ds.pay) { e.stopPropagation(); return marcar(ds.pay); }
+  if (ds.compusar) {
+    const r = S.form && S.form.comp, l = r && r.parecidos.find(x => x.id === ds.compusar); if (!l) return;
+    formLanc(l); aplicarComprovante(S.form.o, r); return drawLanc(false);
+  }
   if (ds.agex) return enviarAgente(ds.agex);
   if (ds.agenv) return enviarAgente(($('#agTxt') || {}).value);
   if (ds.agmic) return falarAgente(t);
@@ -1801,17 +1809,29 @@ function imagemParaCanvas(blob) {
 
 function lerComprovante(blob) {
   if (!S.form || S.form.k !== 'lanc') return;
+  const idForm = S.form.o.id || ''; // conta existente: o comprovante marca ela como paga
   toast('🧾 Lendo o comprovante…');
   $('#sync').classList.add('on');
   Promise.all([ocrPronto(), imagemParaCanvas(blob)])
     .then(r => r[0].recognize(r[1]))
     .then(res => { $('#sync').classList.remove('on'); return call('apiLerComprovante', res.data.text); })
     .then(r => {
-      if (!S.form || S.form.k !== 'lanc') return;
+      if (!S.form || S.form.k !== 'lanc' || (S.form.o.id || '') !== idForm) return;
+      if (idForm) { aplicarComprovante(S.form.o, r); drawLanc(false); return; }
       Object.assign(S.form.o, { tipo: r.tipo, valor: r.valor, desc: r.desc, cat: r.cat, pag: r.pag, status: 'pago' }, r.data ? { data: r.data } : {});
+      S.form.comp = r;
       drawLanc(true);
-      toast(r.aviso || '✓ Comprovante lido — confira e toque em Adicionar', !!r.aviso);
+      toast(r.aviso || (r.parecidos && r.parecidos.length ? '🔎 Já existe conta parecida — veja abaixo do valor' : '✓ Comprovante lido — confira e toque em Adicionar'), !!r.aviso);
     }, e => { $('#sync').classList.remove('on'); if (e && e.message && !/Não achei/.test(e.message)) toast('Não consegui ler: ' + e.message, true); });
+}
+
+/** Comprovante numa conta que já existe: fica paga, com a forma de pagamento e o valor do comprovante (mantém nome, categoria e data). */
+function aplicarComprovante(o, r) {
+  const antes = o.valor;
+  o.status = 'pago';
+  if (r.pag && !/pix/i.test(o.pag || '')) o.pag = r.pag;
+  o.valor = r.valor;
+  toast('✓ ' + o.desc + ' marcada como paga' + (Math.abs(antes - r.valor) >= 0.01 ? ' · valor do comprovante ' + brl(r.valor) + ' (era ' + brl(antes) + ')' : '') + ' — toque em Salvar');
 }
 
 document.addEventListener('change', e => {

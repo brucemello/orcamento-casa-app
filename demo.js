@@ -1274,6 +1274,18 @@ function apiLerComprovante(texto) {
   if (!r.valor) throw new Error('Não achei o valor no comprovante. Tente um print mais nítido ou digite o valor.');
   const base = lerBase_(), primeiro = norm_(r.nome).split(' ')[0];
   if (primeiro && base.pes.some(p => norm_(p.nome).split(' ')[0] === primeiro)) r.aviso = 'Parece Pix entre vocês ou entre as suas contas — confira antes de lançar.';
+  // conta pendente que já existe e parece ser esta (mesmo valor, ou nome parecido), do mês do comprovante e vizinhos
+  const ch = r.data ? r.data.slice(0, 7) : mesAtual_(), meses = [mesAnterior_(ch), ch, proximoMes_(ch)];
+  const palavras = norm_(r.nome).split(' ').filter(w => w.length >= 4);
+  const nomes = nomesPorEmail_(base);
+  r.parecidos = base.lanc.filter(l => l.status === 'pendente' && meses.indexOf(l.chave) >= 0 && (l.tipo === TIPO.rec) === (r.tipo === TIPO.rec))
+    .map(l => {
+      const dv = Math.abs(l.valor - r.valor), nomeOk = palavras.some(w => norm_(l.desc).indexOf(w) >= 0);
+      const pontos = (dv <= Math.max(0.5, r.valor * 0.01) ? 2 : dv <= r.valor * 0.15 ? 1 : 0) + (nomeOk ? 2 : 0) + (l.chave === ch ? 0.5 : 0);
+      return { l: l, pontos: pontos, dv: dv };
+    })
+    .filter(x => x.pontos >= 2.5 || (x.pontos >= 2 && x.l.chave !== ch)).sort((a, b) => b.pontos - a.pontos || a.dv - b.dv).slice(0, 3)
+    .map(x => lancOut_(x.l, nomes));
   return r;
 }
 
