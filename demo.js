@@ -2630,7 +2630,7 @@ function apiAgenteChave(chave) {
   const email = exigirApp_();
   if (!ehDono_(email)) throw new Error('Só o dono do projeto pode cadastrar a chave.');
   chave = String(chave || '').trim();
-  if (!/^[A-Za-z0-9_\-]{20,}$/.test(chave)) throw new Error('Isso não parece uma chave do Gemini (começa com "AIza…").');
+  if (!/^[A-Za-z0-9_.\-]{20,}$/.test(chave)) throw new Error('Isso não parece uma chave do Gemini (começa com "AIza…" ou "AQ.…").');
   const r = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1', { headers: { 'x-goog-api-key': chave }, muteHttpExceptions: true });
   if (r.getResponseCode() !== 200) throw new Error('O Google recusou a chave (' + r.getResponseCode() + '). Confira e cole de novo.');
   const sp = PropertiesService.getScriptProperties();
