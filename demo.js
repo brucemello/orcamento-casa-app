@@ -182,6 +182,92 @@ function caixinhaPara_(nome) {
   return null;
 }
 
+// ---- src/shared/Comprovante.js
+/**
+ * Comprovante.js — transforma o texto lido (OCR, no aparelho) de um comprovante de Pix/transferência
+ * em um lançamento para conferir: { tipo, valor, nome, data, pix, desc, cat, pag }.
+ *
+ * Funciona com os formatos comuns dos bancos, ex.:
+ *   "Pix enviado / R$ 25,50 / 17/12/2026 às 11:30 / Para / UBER DO BRASIL LTDA. / CNPJ ..."
+ *   "Comprovante de transferência / 17 DEZ 2026 / Valor / R$ 1.250,00 / Destino / Nome / Padaria X"
+ *   "Pix recebido / R$ 300,00 / Quem pagou / JOAO DA SILVA"
+ */
+
+const COMP_ROTULOS_SAIU = ['para', 'destino', 'destinatario', 'recebedor', 'favorecido', 'quem recebeu', 'nome do recebedor',
+  'beneficiario', 'pago para', 'pago a', 'enviado para', 'transferido para', 'dados do recebedor', 'dados de quem recebeu'];
+const COMP_ROTULOS_ENTROU = ['de', 'origem', 'pagador', 'quem pagou', 'quem enviou', 'remetente', 'enviado por', 'nome do pagador',
+  'dados do pagador', 'dados de quem pagou'];
+const COMP_NAO_NOME = /^(nome|cpf|cnpj|cpf\/cnpj|cpf \/ cnpj|instituicao|banco|agencia|conta|chave|chave pix|tipo|data|valor|id|e2e|autenticacao|documento|horario|hora|descricao|mensagem)\b/;
+const COMP_MESES = { jan: 1, fev: 2, mar: 3, abr: 4, mai: 5, jun: 6, jul: 7, ago: 8, set: 9, out: 10, nov: 11, dez: 12 };
+
+/** Data do comprovante em "yyyy-mm-dd" ('' se não achar). */
+function dataComprovante_(t) {
+  let m = t.match(/\b(\d{1,2})\/(\d{1,2})\/(\d{2,4})\b/);
+  if (m) return (m[3].length === 2 ? '20' + m[3] : m[3]) + '-' + pad2_(m[2]) + '-' + pad2_(m[1]);
+  m = norm_(t).match(/\b(\d{1,2})\s*(?:de\s+)?(jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)[a-z]*\.?\s*(?:de\s+)?(\d{4})\b/);
+  if (m) return m[3] + '-' + pad2_(COMP_MESES[m[2]]) + '-' + pad2_(m[1]);
+  return '';
+}
+
+/** Limpa o nome: tira CPF/CNPJ mascarados, sufixos de empresa e pontuação; capitaliza se vier TUDO MAIÚSCULO. */
+function nomeComprovante_(s) {
+  s = String(s || '').replace(/\*{2,}.*$/, '').replace(/\b(?:cpf|cnpj)\b.*$/i, '')
+    .replace(/[\s,.-]+\b(?:ltda|s\.?\s?\/?a\.?|me|eireli|epp|mei)\b\.?\s*$/i, '').replace(/[.,;:|-]+$/, '').replace(/\s+/g, ' ').trim();
+  return s === s.toUpperCase() ? s.toLowerCase().replace(/(^|\s)\S/g, c => c.toUpperCase()) : s;
+}
+
+function lerComprovante_(texto) {
+  const linhas = String(texto || '').split(/\r?\n/).map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  const tudo = linhas.join('\n'), n = norm_(tudo);
+  const out = { tipo: TIPO.desp, valor: 0, nome: '', data: dataComprovante_(tudo), pix: /\bpix\b/.test(n) };
+
+  // entrada ou saída
+  if (/pix recebido|voce recebeu|transferencia recebida|comprovante de recebimento|recebido de|quem pagou|valor recebido/.test(n) &&
+      !/pix enviado|voce enviou|voce pagou|transferencia enviada|quem recebeu/.test(n)) out.tipo = TIPO.rec;
+
+  // valor: o que vem junto/abaixo de "Valor"; senão o primeiro R$ diferente de zero (ignora tarifa, saldo, limite)
+  const reV = /R\$\s?(\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2})/;
+  for (let i = 0; i < linhas.length && !out.valor; i++) {
+    const nl = norm_(linhas[i]);
+    if (/^valor\b/.test(nl) && !/tarifa/.test(nl)) {
+      const m = linhas[i].match(reV) || (linhas[i + 1] || '').match(reV);
+      if (m) out.valor = num_(m[1]);
+    }
+  }
+  if (!out.valor) {
+    for (let i = 0; i < linhas.length && !out.valor; i++) {
+      if (/tarifa|saldo|limite|disponivel|juros|multa/.test(norm_(linhas[i]))) continue;
+      const m = linhas[i].match(reV);
+      if (m && num_(m[1]) > 0) out.valor = num_(m[1]);
+    }
+  }
+
+  // nome: depois do rótulo ("Para", "Destino › Nome", "Quem pagou"…), na mesma linha ou nas seguintes
+  const rotulos = out.tipo === TIPO.rec ? COMP_ROTULOS_ENTROU : COMP_ROTULOS_SAIU;
+  for (let i = 0; i < linhas.length && !out.nome; i++) {
+    const nl = norm_(linhas[i]).replace(/[:]/g, '').trim();
+    const rot = rotulos.filter(r => nl === r || nl.indexOf(r + ' ') === 0)[0];
+    if (!rot) continue;
+    const resto = linhas[i].replace(/^[^:]*:\s*/, '').trim();
+    const inline = nl !== rot && /:/.test(linhas[i]) && resto && !COMP_NAO_NOME.test(norm_(resto)) ? resto : '';
+    if (inline) { out.nome = nomeComprovante_(inline); break; }
+    if (nl !== rot) continue; // ex.: "Para pagamento..." não é rótulo
+    for (let j = i + 1; j < Math.min(linhas.length, i + 4); j++) {
+      const c = norm_(linhas[j]).replace(/:$/, '');
+      if (COMP_NAO_NOME.test(c) || COMP_ROTULOS_SAIU.indexOf(c) >= 0 || COMP_ROTULOS_ENTROU.indexOf(c) >= 0) continue;
+      if (/r\$|\d{3}/.test(c) || !/[a-z]{2}/.test(c)) continue;
+      out.nome = nomeComprovante_(linhas[j]);
+      break;
+    }
+  }
+
+  const quem = out.nome || (out.tipo === TIPO.rec ? 'alguém' : 'alguém');
+  out.desc = out.pix ? (out.tipo === TIPO.rec ? 'Pix de ' : 'Pix para ') + quem : (out.nome || (out.tipo === TIPO.rec ? 'Transferência recebida' : 'Transferência'));
+  out.cat = categoriaPara_(out.nome || out.desc, out.tipo);
+  out.pag = out.pix ? 'Pix' : 'Transferência';
+  return out;
+}
+
 // ---- src/shared/Config.js
 /**
  * Config.js — configuração lida das Propriedades do script.
@@ -1177,6 +1263,19 @@ function apiMarcarVarios(ids, chave) {
   return d;
 }
 
+/**
+ * Texto lido do print de um comprovante (OCR no aparelho) -> lançamento para conferir no app.
+ * Não grava nada: o app preenche o formulário e você confirma.
+ */
+function apiLerComprovante(texto) {
+  exigirApp_();
+  const r = lerComprovante_(String(texto || '').slice(0, 8000));
+  if (!r.valor) throw new Error('Não achei o valor no comprovante. Tente um print mais nítido ou digite o valor.');
+  const base = lerBase_(), primeiro = norm_(r.nome).split(' ')[0];
+  if (primeiro && base.pes.some(p => norm_(p.nome).split(' ')[0] === primeiro)) r.aviso = 'Parece Pix entre vocês ou entre as suas contas — confira antes de lançar.';
+  return r;
+}
+
 /** tipo: lanc | fixo | cat | cx | pes */
 function apiSalvar(tipo, o, chave) {
   const email = exigirApp_();
@@ -1321,7 +1420,7 @@ function rotear_(req) {
     apiPinStatus: apiPinStatus, apiPinEntrar: apiPinEntrar, apiPinDefinir: apiPinDefinir, apiPinBloquear: apiPinBloquear,
     apiBioRegistrar: apiBioRegistrar, apiBioEntrar: apiBioEntrar, apiBioRemover: apiBioRemover,
     apiPublicar: apiPublicar, apiSair: apiSair, apiAtalhoChave: apiAtalhoChave, apiAtalhoRemover: apiAtalhoRemover,
-    apiSenhaDefinir: apiSenhaDefinir, apiAcerto: apiAcerto, apiConta: apiConta, apiImportar: apiImportar, apiDiarias: apiDiarias, apiDiariaConfig: apiDiariaConfig, apiMarcarVarios: apiMarcarVarios
+    apiSenhaDefinir: apiSenhaDefinir, apiAcerto: apiAcerto, apiConta: apiConta, apiImportar: apiImportar, apiDiarias: apiDiarias, apiDiariaConfig: apiDiariaConfig, apiMarcarVarios: apiMarcarVarios, apiLerComprovante: apiLerComprovante
   };
   const fn = ACOES_[req.acao];
   if (!fn) throw new Error('Ação inválida');

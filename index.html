@@ -187,6 +187,12 @@ nav .fab svg{width:28px;height:28px}
 .cstats b{display:block;font-size:14px;color:var(--ink)}
 .ciclo .falta .row{padding:9px 0}
 .okc{font-size:13px;color:var(--rec);font-weight:700;padding-top:8px}
+.cexp{font-size:12.5px;color:var(--muted);margin-top:8px;line-height:1.5}.cexp small{font-size:11.5px}
+.pagos{margin-top:10px;border-top:1px dashed var(--line);padding-top:8px}
+.pagos .ph{font-size:12.5px;font-weight:700;color:var(--rec);margin-bottom:4px}.pagos .ph span{color:var(--muted);font-weight:600}
+.pagos .pr{display:flex;align-items:center;gap:8px;font-size:13px;padding:4px 0;cursor:pointer}
+.pagos .pr .pn{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pagos .pr small{color:var(--muted)}
+.pagos .pr .money{color:var(--muted);font-weight:600}
 .falta .row{padding:10px 0;border-top:1px solid var(--line)}
 .cartchip{display:inline-block;margin-top:10px;border:0;background:rgba(255,255,255,.16);color:#fff;font:inherit;font-size:12px;font-weight:700;padding:6px 11px;border-radius:999px}
 .gsum{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
@@ -327,7 +333,7 @@ nav .fab svg{width:28px;height:28px}
 <div class="sync" id="sync">Salvando…</div>
 
 <script src="config.js"></script>
-<script>window.VERSAO_WEB = 'd3c75fe · 17/12 16:55';</script>
+<script>window.VERSAO_WEB = 'a7f1cf8 · 18/12 12:19';</script>
 <script src="api.js"></script>
 <script>
 /* ======================================================================= ícones */
@@ -577,6 +583,20 @@ function vInicio() {
     return '<div class="ciclo"><div class="ch"><div><b>' + (c.dia ? '💰 Pagamento dia ' + c.dia : 'Sem receita no mês') + '</b><small>' + esc(c.fontes.join(' + ') || '—') + '</small></div>' +
       '<div class="num" style="text-align:right"><b class="money" style="color:var(--rec)">' + brl(c.receita) + '</b><small>' + (c.receita - c.recebido > 0 ? 'a receber <span class="money">' + brl(c.receita - c.recebido) + '</span>' : 'recebido') + '</small></div></div>' +
       '<div class="cstats num"><span>Contas <b class="money">' + brl(c.contas) + '</b></span><span>Falta <b class="money" style="color:var(--desp)">' + brl(c.falta) + '</b></span><span>Sobra <b class="money" style="color:' + (c.sobra < 0 ? 'var(--desp)' : 'var(--rec)') + '">' + brl(c.sobra) + '</b></span></div>' +
+      // de onde vem a sobra, e o que já foi pago neste pagamento (sem precisar tocar)
+      (function () {
+        const pagos = c.itens.filter(l => l.status === 'pago' && l.tipo !== 'Receita' && l.tipo !== 'Resgatar').sort((a, b) => a.data < b.data ? -1 : 1);
+        const somaP = pagos.reduce((t, l) => t + l.valor, 0), cart = c.itens.filter(l => l.grupo === 'cartao').reduce((t, l) => t + l.valor, 0);
+        let x = '<div class="cexp num">' + (c.receita ? '<span class="money">' + brl(c.receita) + '</span> de receita' : 'Sem receita') + ' − <span class="money">' + brl(c.contas) + '</span> de contas = <b class="money" style="color:' + (c.sobra < 0 ? 'var(--desp)' : 'var(--rec)') + '">' + brl(c.sobra) + '</b>' +
+          (cart ? '<br><small>inclui <span class="money">' + brl(cart) + '</span> de compras no cartão</small>' : '') + '</div>';
+        if (pagos.length) {
+          const k = 'p' + c.dia, mostra = S.abertos[k] ? pagos : pagos.slice(0, 6);
+          x += '<div class="pagos"><div class="ph">✓ Já pago <span class="num">· ' + pagos.length + (pagos.length === 1 ? ' conta' : ' contas') + ' · <b class="money">' + brl(somaP) + '</b></span></div>' +
+            mostra.map(l => '<div class="pr" data-edit="' + l.id + '"><span>' + esc((catDe(l.cat).icone || '•')) + '</span><span class="pn">' + esc(l.desc) + '<small> · dia ' + l.dia + '</small></span><span class="num money">' + brl(l.valor) + '</span></div>').join('') +
+            (pagos.length > 6 ? '<button class="chip" style="margin-top:6px" data-abrir="' + k + '">' + (S.abertos[k] ? 'mostrar menos' : '+ ' + (pagos.length - 6) + ' pagas') + '</button>' : '') + '</div>';
+        }
+        return x;
+      })() +
       (pend.length ? '<div class="falta list">' + pend.slice(0, S.abertos[c.dia] ? 99 : 4).map(l => {
         const late = diasAte(l.data) < 0;
         return '<div class="row" data-edit="' + l.id + '">' + iconeL(l) + '<div class="nm"><div>' + esc(l.desc) + '</div><small>' + (S.d.solo ? '' : '<span style="color:' + corDe(l.quem || QUEM_CASA) + ';font-weight:700">' + esc(l.quem || QUEM_CASA) + '</span> · ') + (late ? '<span style="color:var(--desp)">venceu dia ' + l.dia + '</span>' : 'dia ' + l.dia) + '</small></div>' +
@@ -938,6 +958,9 @@ function drawLanc(novo) {
   h += '<div class="seg">' + [['Despesa', 'desp', 'Despesa'], ['Receita', 'rec', 'Receita'], ['Guardar', 'cx', 'Caixinha']].map(t =>
     '<button class="' + t[1] + (k === t[1] ? ' on' : '') + '" data-tipo="' + t[0] + '">' + t[2] + '</button>').join('') + '</div>';
   h += '<input class="amount num ' + k + '" id="fValor" inputmode="numeric" value="' + brl(o.valor) + '" autocomplete="off">';
+  if (novo) h += '<div class="pills" style="justify-content:center;margin:-6px 0 14px">' +
+    '<label class="chip" style="cursor:pointer">🧾 Ler comprovante<input type="file" accept="image/*" id="fComp" hidden></label>' +
+    (navigator.clipboard && navigator.clipboard.read ? '<button class="chip" data-colarcomp="1">📋 Colar print</button>' : '') + '</div>';
   if (!o.diaria && !novo && o.tipo === 'Despesa') {
     h += o.cfgDiaria
       ? '<div class="extra" style="flex-wrap:wrap"><div class="tx"><b>Diária extra</b><small>Valor de cada diária a mais (ex.: pernoite). Vale para todos os meses desta conta.</small></div>' +
@@ -1363,10 +1386,16 @@ function marcar(id) {
 
 /* ======================================================================= eventos */
 document.addEventListener('click', e => {
-  const t = e.target.closest('button,[data-edit],[data-fixo],[data-cat],[data-cxedit],[data-pes],[data-catedit],[data-reload],[data-go],a[data-novo],a[data-novofixo],a[data-movcx],[data-pinset],[data-pinoff],[data-pinlock],[data-publicar],[data-recarregar],[data-bioon],[data-biooff],[data-sair],[data-atualizarweb],[data-atalho],[data-senha],[data-share],[data-compart],[data-tema],[data-acerto],[data-acertoedit],[data-salvaracerto],[data-delacerto],[data-div],[data-dia],[data-novovenc],[data-novolanc],a[data-pref],a[data-per],[data-contaver],[data-conta],[data-tipoconta],[data-salvarconta],[data-delconta],a[data-lancfat],[data-pagconta],[data-abrir],[data-importar],[data-impconta],[data-impinv],[data-impmarca],[data-impgravar],[data-dstep],[data-diacfg],[data-diaativar],[data-selmodo],[data-selav],[data-seltodas],[data-selpagar]');
+  const t = e.target.closest('button,[data-edit],[data-fixo],[data-cat],[data-cxedit],[data-pes],[data-catedit],[data-reload],[data-go],a[data-novo],a[data-novofixo],a[data-movcx],[data-pinset],[data-pinoff],[data-pinlock],[data-publicar],[data-recarregar],[data-bioon],[data-biooff],[data-sair],[data-atualizarweb],[data-atalho],[data-senha],[data-share],[data-compart],[data-tema],[data-acerto],[data-acertoedit],[data-salvaracerto],[data-delacerto],[data-div],[data-dia],[data-novovenc],[data-novolanc],a[data-pref],a[data-per],[data-contaver],[data-conta],[data-tipoconta],[data-salvarconta],[data-delconta],a[data-lancfat],[data-pagconta],[data-abrir],[data-importar],[data-impconta],[data-impinv],[data-impmarca],[data-impgravar],[data-dstep],[data-diacfg],[data-diaativar],[data-selmodo],[data-selav],[data-seltodas],[data-selpagar],[data-colarcomp]');
   if (!t) return;
   const ds = t.dataset;
   if (ds.pay) { e.stopPropagation(); return marcar(ds.pay); }
+  if (ds.colarcomp) {
+    return navigator.clipboard.read().then(itens => {
+      for (const it of itens) { const tp = it.types.find(x => /^image\//.test(x)); if (tp) return it.getType(tp).then(lerComprovante); }
+      toast('Não tem imagem copiada. No banco, compartilhe o comprovante › Copiar, ou use 🧾 Ler comprovante.', true);
+    }, () => toast('O iPhone não deixou colar. Use 🧾 Ler comprovante e escolha o print.', true));
+  }
   if (ds.selmodo) { S.sel = S.sel ? null : {}; return render(); }
   if (ds.selav) { if (S.sel[ds.selav]) delete S.sel[ds.selav]; else S.sel[ds.selav] = true; return render(); }
   if (ds.seltodas) {
@@ -1649,6 +1678,58 @@ document.addEventListener('visibilitychange', () => {
   if (LOCK.aberta) return;            // já estava travado antes de sair
   if (Date.now() - saiuEm >= TRAVA_VOLTA_SEG * 1000) travarAgora();
   else $('#lock').classList.remove('on');
+});
+
+/* ======================================================================= comprovante (print do Pix) */
+// O texto é lido NO APARELHO (tesseract.js, português) e só o texto vai para o servidor, que monta o lançamento.
+// Nada é gravado até você conferir e tocar em Adicionar. 1ª vez baixa ~3 MB (fica em cache).
+let OCR_ = null;
+function ocrPronto() {
+  if (OCR_) return OCR_;
+  OCR_ = new Promise((ok, ko) => {
+    const sc = document.createElement('script');
+    sc.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+    sc.onload = () => window.Tesseract.createWorker('por', 1, { langPath: 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/por/4.0.0_best_int' }).then(ok, ko);
+    sc.onerror = () => ko(new Error('sem internet para carregar o leitor'));
+    document.head.appendChild(sc);
+  });
+  OCR_.catch(() => { OCR_ = null; });
+  return OCR_;
+}
+
+/** Reduz o print (no máximo 1600 px de altura/largura) para ler mais rápido. */
+function imagemParaCanvas(blob) {
+  return new Promise((ok, ko) => {
+    const url = URL.createObjectURL(blob), img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, 1600 / Math.max(img.width, img.height)), c = document.createElement('canvas');
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url); ok(c);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); ko(new Error('imagem inválida')); };
+    img.src = url;
+  });
+}
+
+function lerComprovante(blob) {
+  if (!S.form || S.form.k !== 'lanc') return;
+  toast('🧾 Lendo o comprovante…');
+  $('#sync').classList.add('on');
+  Promise.all([ocrPronto(), imagemParaCanvas(blob)])
+    .then(r => r[0].recognize(r[1]))
+    .then(res => { $('#sync').classList.remove('on'); return call('apiLerComprovante', res.data.text); })
+    .then(r => {
+      if (!S.form || S.form.k !== 'lanc') return;
+      Object.assign(S.form.o, { tipo: r.tipo, valor: r.valor, desc: r.desc, cat: r.cat, pag: r.pag, status: 'pago' }, r.data ? { data: r.data } : {});
+      drawLanc(true);
+      toast(r.aviso || '✓ Comprovante lido — confira e toque em Adicionar', !!r.aviso);
+    }, e => { $('#sync').classList.remove('on'); if (e && e.message && !/Não achei/.test(e.message)) toast('Não consegui ler: ' + e.message, true); });
+}
+
+document.addEventListener('change', e => {
+  if (e.target.id !== 'fComp' || !e.target.files[0]) return;
+  lerComprovante(e.target.files[0]);
+  e.target.value = '';
 });
 
 /* foto: reduz no aparelho para 160px JPEG antes de salvar */
