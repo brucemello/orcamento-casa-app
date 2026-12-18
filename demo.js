@@ -1181,6 +1181,7 @@ function dadosMes_(chave, email) {
     temBio: credsBio_().length > 0,
     temAtalho: atalhoAtivo_(),
     temSenha: senhaAtiva_(),
+    temAgente: !!cfg_('GEMINI_API_KEY'),
     disparos: (function () { try { return JSON.parse(propsUsuario_().getProperty('ATK_LOG') || '[]'); } catch (e) { return []; } })(),
     fixos: base.fixos.map(f => ({
       id: f.id, tipo: f.tipo, desc: f.desc, cat: f.cat, valor: f.valor, dia: f.dia, util: f.util, quem: f.quem, pag: f.pag,
@@ -1415,12 +1416,13 @@ function rotear_(req) {
   if (req.acao === 'entrarSenha') return entrarComSenha_(req.email, req.senha);
   if (req.acao === 'ping') return { ok: true };
   if (req.acao === 'atalho') return lancarAtalho_(req);
+  if (req.acao === 'agente') return agenteAtalho_(req);
   const ACOES_ = {
     apiDados: apiDados, apiMarcar: apiMarcar, apiSalvar: apiSalvar, apiExcluir: apiExcluir, apiPrefs: apiPrefs,
     apiPinStatus: apiPinStatus, apiPinEntrar: apiPinEntrar, apiPinDefinir: apiPinDefinir, apiPinBloquear: apiPinBloquear,
     apiBioRegistrar: apiBioRegistrar, apiBioEntrar: apiBioEntrar, apiBioRemover: apiBioRemover,
     apiPublicar: apiPublicar, apiSair: apiSair, apiAtalhoChave: apiAtalhoChave, apiAtalhoRemover: apiAtalhoRemover,
-    apiSenhaDefinir: apiSenhaDefinir, apiAcerto: apiAcerto, apiConta: apiConta, apiImportar: apiImportar, apiDiarias: apiDiarias, apiDiariaConfig: apiDiariaConfig, apiMarcarVarios: apiMarcarVarios, apiLerComprovante: apiLerComprovante
+    apiSenhaDefinir: apiSenhaDefinir, apiAcerto: apiAcerto, apiConta: apiConta, apiImportar: apiImportar, apiDiarias: apiDiarias, apiDiariaConfig: apiDiariaConfig, apiMarcarVarios: apiMarcarVarios, apiLerComprovante: apiLerComprovante, apiAgente: apiAgente, apiAgenteChave: apiAgenteChave
   };
   const fn = ACOES_[req.acao];
   if (!fn) throw new Error('Ação inválida');
@@ -2346,6 +2348,304 @@ function relatorio_(base, mesRef, n) {
       variacao: media ? Math.round((atual - media) / media * 100) : null };
   }).sort((a, b) => b.atual - a.atual || b.media - a.media);
   return { meses: meses, patrimonio: patrimonio, inicial: r2_(inicial), meses6: m6, categorias: categorias };
+}
+
+// ---- src/app/Agente.js
+/**
+ * Agente.js — assistente por conversa (Gemini). Você fala ou digita ("paguei a luz com Pix para a Ana",
+ * "passa o IPVA pro pagamento do dia 16", "gastei 80 no mercado ontem") e ele usa as mesmas funções do
+ * app para lançar, mover, marcar como pago, mudar forma de pagamento, diárias e consultar.
+ *
+ * Chave: Propriedade do script GEMINI_API_KEY (cadastrada pelo app em Mais › Assistente).
+ * Modelo: GEMINI_MODEL, ou o "gemini-…-flash" estável mais novo que a chave enxerga (escolhido sozinho).
+ * Tudo que ele muda pode ser desfeito ("desfaz") — guarda as 15 últimas alterações por pessoa.
+ */
+
+const AG_MAX_PASSOS = 8;
+
+/* ------------------------------------------------------------------ Gemini */
+
+function geminiModelo_() {
+  const fixo = cfg_('GEMINI_MODEL');
+  if (fixo) return fixo;
+  const sp = PropertiesService.getScriptProperties(), c = CacheService.getScriptCache();
+  const salvo = c.get('GEM_MODELO') || sp.getProperty('GEM_MODELO_AUTO');
+  if (salvo && c.get('GEM_MODELO')) return salvo;
+  try {
+    const r = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200',
+      { headers: { 'x-goog-api-key': cfg_('GEMINI_API_KEY') }, muteHttpExceptions: true });
+    const nomes = (JSON.parse(r.getContentText()).models || [])
+      .filter(m => (m.supportedGenerationMethods || []).indexOf('generateContent') >= 0)
+      .map(m => String(m.name).replace(/^models\//, ''))
+      .filter(n => /^gemini-\d+(\.\d+)?-flash$/.test(n));          // estável, sem "-lite", "-preview", data…
+    const ver = n => parseFloat(n.match(/^gemini-(\d+(?:\.\d+)?)/)[1]);
+    nomes.sort((a, b) => ver(b) - ver(a));
+    if (nomes[0]) { sp.setProperty('GEM_MODELO_AUTO', nomes[0]); c.put('GEM_MODELO', nomes[0], 21600); return nomes[0]; }
+  } catch (e) { console.warn('modelos: ' + e); }
+  return salvo || 'gemini-2.5-flash';
+}
+
+function geminiGerar_(corpo) {
+  const chave = cfg_('GEMINI_API_KEY');
+  if (!chave) throw new Error('Assistente sem chave do Gemini. Cadastre em Mais › Assistente.');
+  const modelo = geminiModelo_();
+  const r = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + modelo + ':generateContent', {
+    method: 'post', contentType: 'application/json', headers: { 'x-goog-api-key': chave },
+    payload: JSON.stringify(corpo), muteHttpExceptions: true
+  });
+  const cod = r.getResponseCode(), txt = r.getContentText();
+  if (cod === 404) { PropertiesService.getScriptProperties().deleteProperty('GEM_MODELO_AUTO'); CacheService.getScriptCache().remove('GEM_MODELO'); }
+  if (cod === 429) throw new Error('O Gemini pediu uma pausa (limite do plano gratuito). Tente de novo em 1 minuto.');
+  if (cod === 400 && /API key not valid|API_KEY_INVALID/i.test(txt)) throw new Error('Chave do Gemini inválida. Cadastre de novo em Mais › Assistente.');
+  if (cod >= 300) throw new Error('Gemini ' + cod + ': ' + txt.slice(0, 180));
+  return JSON.parse(txt);
+}
+
+/* ------------------------------------------------------------------ ferramentas */
+
+const AG_FERRAMENTAS = [
+  { name: 'buscar_lancamentos', description: 'Procura contas/lançamentos (despesas, receitas, caixinha) de um mês. Use para achar o id antes de alterar algo que não está no contexto.',
+    parameters: { type: 'OBJECT', properties: {
+      mes: { type: 'STRING', description: 'yyyy-mm (padrão: mês atual)' },
+      texto: { type: 'STRING', description: 'parte do nome, ex.: luz, ipva, creche' },
+      status: { type: 'STRING', enum: ['pago', 'pendente'] } } } },
+  { name: 'lancar', description: 'Cria um lançamento novo (despesa, receita ou guardar em caixinha).',
+    parameters: { type: 'OBJECT', required: ['descricao', 'valor'], properties: {
+      tipo: { type: 'STRING', enum: ['Despesa', 'Receita', 'Guardar', 'Resgatar'] },
+      descricao: { type: 'STRING' }, valor: { type: 'NUMBER' },
+      data: { type: 'STRING', description: 'yyyy-mm-dd (padrão: hoje)' },
+      pagamento: { type: 'STRING', description: 'forma de pagamento, ex.: Pix, Pix para Ana, Cartão Itaú, Débito' },
+      quem: { type: 'STRING', description: 'pessoa dona da despesa/receita ou "Casa"' },
+      categoria: { type: 'STRING' }, caixinha: { type: 'STRING' },
+      pago: { type: 'BOOLEAN', description: 'já pago/recebido? (padrão: true)' } } } },
+  { name: 'alterar', description: 'Altera um lançamento existente: marcar pago/pendente, mudar forma de pagamento, valor, descrição, pessoa, categoria ou DATA (mover para outro dia, para outro pagamento — ex.: "pagamento do dia 16" = dia 16 — ou para outro mês).',
+    parameters: { type: 'OBJECT', required: ['id'], properties: {
+      id: { type: 'STRING' }, pago: { type: 'BOOLEAN' }, pagamento: { type: 'STRING' }, valor: { type: 'NUMBER' },
+      data: { type: 'STRING', description: 'nova data yyyy-mm-dd' }, descricao: { type: 'STRING' },
+      quem: { type: 'STRING' }, categoria: { type: 'STRING' }, obs: { type: 'STRING' } } } },
+  { name: 'marcar_varios', description: 'Marca vários lançamentos como pagos (ou pendentes) de uma vez.',
+    parameters: { type: 'OBJECT', required: ['ids'], properties: {
+      ids: { type: 'ARRAY', items: { type: 'STRING' } }, pago: { type: 'BOOLEAN', description: 'padrão: true' },
+      pagamento: { type: 'STRING', description: 'opcional: forma de pagamento para todos' } } } },
+  { name: 'excluir', description: 'Apaga um lançamento. SÓ chame com confirmado=true depois que a pessoa confirmar explicitamente nesta conversa.',
+    parameters: { type: 'OBJECT', required: ['id', 'confirmado'], properties: { id: { type: 'STRING' }, confirmado: { type: 'BOOLEAN' } } } },
+  { name: 'diarias', description: 'Soma/tira diárias extras de uma conta com diária extra (ex.: creche do pet): delta +1/-1, ou total para definir.',
+    parameters: { type: 'OBJECT', required: ['id'], properties: { id: { type: 'STRING' }, delta: { type: 'INTEGER' }, total: { type: 'INTEGER' } } } },
+  { name: 'criar_fixo', description: 'Cria uma conta fixa/salário que se repete todo mês (ou parcelado).',
+    parameters: { type: 'OBJECT', required: ['descricao', 'valor', 'dia'], properties: {
+      tipo: { type: 'STRING', enum: ['Despesa', 'Receita', 'Guardar'] }, descricao: { type: 'STRING' }, valor: { type: 'NUMBER' },
+      dia: { type: 'INTEGER' }, pagamento: { type: 'STRING' }, quem: { type: 'STRING' }, categoria: { type: 'STRING' },
+      parcelas: { type: 'INTEGER' }, inicio: { type: 'STRING', description: 'yyyy-mm (padrão: mês atual)' } } } },
+  { name: 'resumo', description: 'Totais de um mês: receitas, despesas, pago, falta pagar, saldo, por pagamento (dia do salário).',
+    parameters: { type: 'OBJECT', properties: { mes: { type: 'STRING', description: 'yyyy-mm (padrão: mês atual)' } } } },
+  { name: 'desfazer', description: 'Desfaz a última alteração feita pelo assistente (ou as n últimas).',
+    parameters: { type: 'OBJECT', properties: { n: { type: 'INTEGER' } } } }
+];
+
+function agLinha_(l) {
+  return { id: l.id, data: isoDe_(l.data), dia: l.data.getDate(), tipo: l.tipo, desc: l.desc, valor: l.valor, status: l.status,
+    pagamento: l.pag, quem: l.quem, categoria: l.cat || l.cx };
+}
+
+/** Estado completo de um lançamento, para desfazer. */
+function agFoto_(l) {
+  return { id: l.id, data: isoDe_(l.data), tipo: l.tipo, desc: l.desc, cat: l.cat, valor: l.valor, quem: l.quem, pag: l.pag,
+    status: l.status, cx: l.cx, fixo: l.fixo, parcela: l.parcela, obs: l.obs, qtd: l.qtd == null ? '' : l.qtd };
+}
+
+function agPilha_() { try { return JSON.parse(propsUsuario_().getProperty('AG_DESFAZER') || '[]'); } catch (e) { return []; } }
+function agEmpilhar_(item) { const p = agPilha_(); p.push(item); propsUsuario_().setProperty('AG_DESFAZER', JSON.stringify(p.slice(-15))); }
+
+function agAchar_(id) {
+  const l = lerBase_().lanc.filter(x => x.id === String(id))[0];
+  if (!l) throw new Error('Lançamento ' + id + ' não encontrado. Use buscar_lancamentos.');
+  return l;
+}
+
+/** Executa uma ferramenta. Devolve { r: resultado para o modelo, acao: texto para a tela, mudou }. */
+function agExecutar_(nome, a, email) {
+  a = a || {};
+  const s = v => (v == null ? '' : String(v));
+  if (nome === 'buscar_lancamentos') {
+    const mes = chaveDe_(a.mes) || mesAtual_(), t = norm_(a.texto || '');
+    const ls = lerBase_().lanc.filter(l => l.chave === mes && (!t || norm_(l.desc).indexOf(t) >= 0 || norm_(l.cat).indexOf(t) >= 0) && (!a.status || l.status === a.status))
+      .sort((x, y) => x.data - y.data).slice(0, 40).map(agLinha_);
+    return { r: { mes: mes, lancamentos: ls } };
+  }
+  if (nome === 'resumo') {
+    const mes = chaveDe_(a.mes) || mesAtual_(), base = lerBase_(), r = resumoMes_(base, mes);
+    const ls = base.lanc.filter(l => l.chave === mes), dias = [...new Set(ls.filter(l => l.tipo === TIPO.rec).map(l => l.data.getDate()))].sort((x, y) => x - y);
+    const pag = (dias.length ? dias : [1]).map((d, i, arr) => {
+      const it = ls.filter(l => { const dd = l.data.getDate(); return (i === 0 || dd >= d) && (i === arr.length - 1 || dd < arr[i + 1]); });
+      const rec = soma_(it.filter(l => l.tipo === TIPO.rec)), contas = soma_(it.filter(l => l.tipo !== TIPO.rec && l.tipo !== TIPO.resgatar));
+      return { pagamento_dia: d, receita: rec, contas: contas, falta_pagar: soma_(it.filter(l => l.tipo !== TIPO.rec && l.status === 'pendente')), sobra: r2_(rec - contas) };
+    });
+    return { r: { mes: mes, receitas: r.receitas, despesas: r.despesas, a_receber: r.aReceber, a_pagar: r.aPagar, guardado: r.guardado, saldo_previsto: r.saldo, em_caixa: r.realizado, por_pagamento: pag } };
+  }
+  if (nome === 'lancar') {
+    const eu = pessoaDe_(lerBase_(), email);
+    const o = { tipo: a.tipo || TIPO.desp, desc: s(a.descricao), valor: a.valor, data: a.data || isoDe_(new Date()), pag: s(a.pagamento),
+      quem: s(a.quem) || (eu ? eu.nome : ''), cat: s(a.categoria), cx: s(a.caixinha), status: a.pago === false ? 'pendente' : 'pago' };
+    const id = salvarLanc_(o, email, 'assistente');
+    agEmpilhar_({ k: 'criar', id: id, desc: o.desc });
+    return { r: { ok: true, id: id }, acao: '➕ ' + o.desc + ' ' + brl_(num_(a.valor)) + (o.status === 'pago' ? ' (pago)' : ' (pendente)'), mudou: true };
+  }
+  if (nome === 'alterar') {
+    const l = agAchar_(a.id), antes = agFoto_(l), o = agFoto_(l), mud = [];
+    if (a.pago != null) { o.status = a.pago ? 'pago' : 'pendente'; mud.push(a.pago ? 'pago' : 'pendente'); }
+    if (a.pagamento != null) { o.pag = s(a.pagamento); mud.push('pagamento: ' + o.pag); }
+    if (a.valor != null) { o.valor = Math.abs(num_(a.valor)); mud.push('valor ' + brl_(o.valor)); }
+    if (a.data) { const d = dataIso_(String(a.data)); if (!d) throw new Error('Data inválida: ' + a.data); o.data = isoDe_(d); mud.push('data ' + pad2_(d.getDate()) + '/' + pad2_(d.getMonth() + 1)); }
+    if (a.descricao) { o.desc = s(a.descricao); mud.push('nome "' + o.desc + '"'); }
+    if (a.quem) { o.quem = s(a.quem); mud.push('de ' + o.quem); }
+    if (a.categoria) { o.cat = s(a.categoria); mud.push('categoria ' + o.cat); }
+    if (a.obs != null) { o.obs = s(a.obs); mud.push('obs'); }
+    if (!mud.length) return { r: { ok: false, erro: 'nada para alterar' } };
+    salvarLanc_(o, email, 'assistente');
+    if (a.pago && antes.status !== 'pago') avisarPagamento_(lerBase_().lanc.filter(x => x.id === l.id)[0], email);
+    agEmpilhar_({ k: 'alterar', antes: antes });
+    return { r: { ok: true, depois: agLinha_(agAchar_(l.id)) }, acao: '✏️ ' + l.desc + ': ' + mud.join(', '), mudou: true };
+  }
+  if (nome === 'marcar_varios') {
+    const ids = (a.ids || []).map(String), pago = a.pago !== false, feitos = [];
+    ids.forEach(id => {
+      const l = lerBase_().lanc.filter(x => x.id === id)[0]; if (!l) return;
+      const antes = agFoto_(l), o = agFoto_(l); o.status = pago ? 'pago' : 'pendente'; if (a.pagamento) o.pag = s(a.pagamento);
+      salvarLanc_(o, email, 'assistente'); agEmpilhar_({ k: 'alterar', antes: antes }); feitos.push(l.desc);
+    });
+    return { r: { ok: true, alterados: feitos.length }, acao: (pago ? '✅ ' : '↩️ ') + feitos.join(', ') + (pago ? ' pagos' : ' pendentes') + (a.pagamento ? ' (' + a.pagamento + ')' : ''), mudou: feitos.length > 0 };
+  }
+  if (nome === 'excluir') {
+    const l = agAchar_(a.id);
+    if (a.confirmado !== true) return { r: { precisa_confirmar: true, lancamento: agLinha_(l) } };
+    agEmpilhar_({ k: 'excluir', antes: agFoto_(l) });
+    excluirLanc_(l.id, email, 'assistente');
+    return { r: { ok: true }, acao: '🗑️ ' + l.desc + ' ' + brl_(l.valor) + ' excluído', mudou: true };
+  }
+  if (nome === 'diarias') {
+    const l = agAchar_(a.id), antes = agFoto_(l);
+    const r = definirDiarias_(l.id, a.total != null ? { qtd: a.total } : { delta: a.delta == null ? 1 : a.delta }, email, 'assistente');
+    agEmpilhar_({ k: 'alterar', antes: antes });
+    return { r: { ok: true, diarias: r.qtd, valor: r.valor }, acao: '🗓️ ' + l.desc + ': ' + r.qtd + ' diária(s) extra · ' + brl_(r.valor), mudou: true };
+  }
+  if (nome === 'criar_fixo') {
+    const id = salvarFixo_({ tipo: a.tipo || TIPO.desp, desc: s(a.descricao), valor: a.valor, dia: a.dia, pag: s(a.pagamento), quem: s(a.quem) || '',
+      cat: s(a.categoria), parcelas: a.parcelas || '', inicio: chaveDe_(a.inicio) || mesAtual_() }, email, 'assistente');
+    garantirMes_(mesAtual_(), email); garantirMes_(proximoMes_(mesAtual_()), email);
+    agEmpilhar_({ k: 'fixo', id: id, desc: s(a.descricao) });
+    return { r: { ok: true, id: id }, acao: '🔁 Fixo ' + a.descricao + ' ' + brl_(num_(a.valor)) + ' todo dia ' + a.dia, mudou: true };
+  }
+  if (nome === 'desfazer') {
+    const n = Math.max(1, Math.min(15, parseInt(a.n, 10) || 1)), feitos = [];
+    for (let i = 0; i < n; i++) {
+      const p = agPilha_(), it = p.pop(); if (!it) break;
+      propsUsuario_().setProperty('AG_DESFAZER', JSON.stringify(p));
+      if (it.k === 'criar') { try { excluirLanc_(it.id, email, 'assistente (desfazer)'); } catch (e) { } feitos.push('lançamento ' + it.desc + ' removido'); }
+      else if (it.k === 'fixo') { try { excluirFixo_(it.id, email); } catch (e) { } feitos.push('fixo ' + it.desc + ' removido'); }
+      else { salvarLanc_(it.antes, email, 'assistente (desfazer)'); feitos.push(it.antes.desc + ' voltou como estava'); }
+    }
+    return { r: { ok: true, desfeitos: feitos }, acao: feitos.length ? '↶ ' + feitos.join('; ') : 'Nada para desfazer', mudou: feitos.length > 0 };
+  }
+  throw new Error('Ferramenta desconhecida: ' + nome);
+}
+
+/* ------------------------------------------------------------------ conversa */
+
+function agInstrucoes_(email) {
+  const base = lerBase_(), hoje = new Date(), mes = mesAtual_(), prox = proximoMes_(mes);
+  const eu = pessoaDe_(base, email);
+  const dias = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+  const pags = {}; base.lanc.forEach(l => { if (l.pag) pags[l.pag] = (pags[l.pag] || 0) + 1; });
+  const linhas = base.lanc.filter(l => l.chave === mes || (l.chave === prox && l.status === 'pendente') || (l.chave < mes && l.status === 'pendente' && l.tipo !== TIPO.rec))
+    .sort((a, b) => a.data - b.data).slice(0, 120)
+    .map(l => [l.id, isoDe_(l.data), l.tipo, l.desc, l.valor, l.status, l.pag || '-', l.quem || '-'].join(' | '));
+  return [
+    'Você é o assistente do app "Orçamento Casa" de ' + (eu ? eu.nome : 'um casal') + '. Responda SEMPRE em português do Brasil, curto e direto (1 a 3 frases).',
+    'Hoje é ' + dias[hoje.getDay()] + ', ' + isoDe_(hoje) + '. Mês atual: ' + mes + '. Valores em reais (R$).',
+    'Você mexe nas contas usando as ferramentas. Nunca invente ids: use os da lista abaixo ou chame buscar_lancamentos.',
+    'Regras:',
+    '- "paguei X", "X tá pago" → alterar com pago=true. Se disser como pagou ("com Pix para a Ana", "no cartão do Itaú"), coloque em pagamento (ex.: "Pix para Ana").',
+    '- "passa/move/transporta X pro dia N" → alterar data para o dia N do mesmo mês. "pro pagamento do dia 16" = dia 16. "pro mês que vem" = mesmo dia no mês seguinte.',
+    '- "gastei/paguei 80 no mercado" sem conta existente → lancar (pago=true, data de hoje, ou "ontem" = ontem). Recebimentos → tipo Receita.',
+    '- Se mais de uma conta combinar com o pedido e não der para saber qual, pergunte (mostre as opções com dia e valor). Se só uma combinar, faça.',
+    '- Para excluir: primeiro pergunte confirmando nome e valor; só chame excluir com confirmado=true depois do "sim".',
+    '- Depois de agir, diga o que fez com valores (ex.: "✅ Luz R$ 230,00 paga, Pix para Ana."). Se pedirem para desfazer, use desfazer.',
+    '- Perguntas ("quanto falta pagar?", "quanto sobra do dia 16?") → use resumo/buscar e responda com números.',
+    'Pessoas: ' + base.pes.map(p => p.nome).join(', ') + ' (despesa conjunta = "Casa"). Quem está falando: ' + (eu ? eu.nome : email) + '.',
+    'Formas de pagamento já usadas: ' + Object.keys(pags).sort((a, b) => pags[b] - pags[a]).slice(0, 15).join(', ') + '.',
+    'Categorias: ' + base.cat.map(c => c.nome).join(', ') + '. Caixinhas: ' + base.cx.map(c => c.nome).join(', ') + '.',
+    'Contas do mês atual, pendentes do próximo e atrasadas (id | data | tipo | descrição | valor | status | pagamento | quem):',
+    linhas.join('\n')
+  ].join('\n');
+}
+
+/**
+ * Uma rodada de conversa. historico = [{ role: 'user'|'model', text }] (últimas mensagens da tela).
+ * Devolve { resposta, acoes: [texto], mudou }.
+ */
+function agente_(historico, email) {
+  const contents = (historico || []).slice(-12).filter(m => m && String(m.text || '').trim())
+    .map(m => ({ role: m.role === 'model' ? 'model' : 'user', parts: [{ text: String(m.text).slice(0, 2000) }] }));
+  if (!contents.length || contents[contents.length - 1].role !== 'user') throw new Error('Diga o que você quer fazer.');
+  const corpo = { systemInstruction: { parts: [{ text: agInstrucoes_(email) }] }, contents: contents,
+    tools: [{ functionDeclarations: AG_FERRAMENTAS }], generationConfig: { temperature: 0.2 } };
+  const acoes = []; let mudou = false;
+  for (let passo = 0; passo < AG_MAX_PASSOS; passo++) {
+    const res = geminiGerar_(corpo);
+    const cand = (res.candidates || [])[0];
+    const parts = (cand && cand.content && cand.content.parts) || [];
+    const chamadas = parts.filter(p => p.functionCall);
+    if (!chamadas.length) {
+      const texto = parts.map(p => p.text || '').join('').trim();
+      return { resposta: texto || (acoes.length ? 'Pronto.' : 'Não entendi. Pode falar de outro jeito?'), acoes: acoes, mudou: mudou };
+    }
+    corpo.contents.push(cand.content); // devolve a resposta do modelo como veio (inclui assinaturas de raciocínio)
+    const respostas = chamadas.map(p => {
+      const fc = p.functionCall; let saida;
+      try {
+        const x = agExecutar_(fc.name, fc.args, email);
+        if (x.acao) acoes.push(x.acao);
+        if (x.mudou) mudou = true;
+        saida = x.r;
+      } catch (e) { saida = { erro: String(e.message || e) }; }
+      return { functionResponse: { name: fc.name, response: { resultado: saida } } };
+    });
+    corpo.contents.push({ role: 'user', parts: respostas });
+  }
+  return { resposta: acoes.length ? 'Pronto.' : 'Não consegui concluir. Tente de novo com outras palavras.', acoes: acoes, mudou: mudou };
+}
+
+/* ------------------------------------------------------------------ API do app */
+
+function apiAgente(historico, chave) {
+  const email = exigirApp_();
+  const r = agente_(historico, email);
+  log_(email, 'assistente', 'conversa', '', '', String(((historico || []).slice(-1)[0] || {}).text || '').slice(0, 120), r.acoes.join(' · ').slice(0, 200));
+  if (r.mudou) r.dados = dadosMes_(chaveValida_(chave, prefs_()), email);
+  return r;
+}
+
+/** Cadastra a chave do Gemini (só o dono). Testa antes de salvar. */
+function apiAgenteChave(chave) {
+  const email = exigirApp_();
+  if (!ehDono_(email)) throw new Error('Só o dono do projeto pode cadastrar a chave.');
+  chave = String(chave || '').trim();
+  if (!/^[A-Za-z0-9_\-]{20,}$/.test(chave)) throw new Error('Isso não parece uma chave do Gemini (começa com "AIza…").');
+  const r = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1', { headers: { 'x-goog-api-key': chave }, muteHttpExceptions: true });
+  if (r.getResponseCode() !== 200) throw new Error('O Google recusou a chave (' + r.getResponseCode() + '). Confira e cole de novo.');
+  const sp = PropertiesService.getScriptProperties();
+  sp.setProperty('GEMINI_API_KEY', chave); sp.deleteProperty('GEM_MODELO_AUTO'); CacheService.getScriptCache().remove('GEM_MODELO');
+  return { ok: true, modelo: geminiModelo_() };
+}
+
+/** Siri / Atalhos: { acao: 'agente', chave: <chave do atalho>, texto } -> resposta para a Siri falar. */
+function agenteAtalho_(req) {
+  const h = hashHex_(String(req.chave || '')).slice(0, 32);
+  const email = PropertiesService.getScriptProperties().getProperty('ATK_' + h);
+  if (!email || !autorizado_(email)) throw new Error('Chave do atalho inválida. Gere outra em Mais › Apple Pay.');
+  EMAIL_API_ = email;
+  const r = agente_([{ role: 'user', text: String(req.texto || '') }], email);
+  return { ok: true, msg: r.resposta, acoes: r.acoes };
 }
 
 /* demo-seed.js — dados fictícios do modo demonstração (casal Ana e Pedro), relativos ao mês atual. */

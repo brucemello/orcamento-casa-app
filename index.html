@@ -187,6 +187,15 @@ nav .fab svg{width:28px;height:28px}
 .cstats b{display:block;font-size:14px;color:var(--ink)}
 .ciclo .falta .row{padding:9px 0}
 .okc{font-size:13px;color:var(--rec);font-weight:700;padding-top:8px}
+.agmsgs{display:flex;flex-direction:column;gap:8px;margin:6px 0 12px;max-height:52vh;overflow-y:auto}
+.agm{max-width:86%;padding:9px 12px;border-radius:16px;font-size:14.5px;line-height:1.4;white-space:pre-wrap}
+.agm.eu{align-self:flex-end;background:var(--g1);color:#fff;border-bottom-right-radius:4px}
+.agm.ia{align-self:flex-start;background:var(--bg);border:1px solid var(--line);border-bottom-left-radius:4px}
+.agm .ac{display:block;margin-top:6px;font-size:12.5px;color:var(--muted)}
+.agin{display:flex;gap:8px;align-items:flex-end}
+.agin textarea{flex:1;min-height:46px;max-height:120px;border:1px solid var(--line);background:var(--bg);color:inherit;border-radius:14px;padding:11px 12px;font:inherit;resize:none}
+.agin button{flex:none;width:46px;height:46px;border-radius:50%;border:0;font-size:20px}
+.agin .env{background:var(--g1);color:#fff}.agin .mic{background:var(--bg);border:1px solid var(--line)}.agin .mic.on{background:var(--desp);color:#fff}
 .cexp{font-size:12.5px;color:var(--muted);margin-top:8px;line-height:1.5}.cexp small{font-size:11.5px}
 .pagos{margin-top:10px;border-top:1px dashed var(--line);padding-top:8px}
 .pagos .ph{font-size:12.5px;font-weight:700;color:var(--rec);margin-bottom:4px}.pagos .ph span{color:var(--muted);font-weight:600}
@@ -292,6 +301,7 @@ nav .fab svg{width:28px;height:28px}
     <div class="bar">
       <div class="avatar" id="avatar">•</div>
       <div class="hello">Olá,<b id="nome">…</b></div>
+      <button class="ibtn" id="ai" aria-label="Assistente" style="font-size:18px">✨</button>
       <button class="ibtn" id="eye" aria-label="Mostrar/ocultar valores"></button>
       <button class="ibtn" id="today" aria-label="Ir para o mês atual"></button>
     </div>
@@ -333,7 +343,7 @@ nav .fab svg{width:28px;height:28px}
 <div class="sync" id="sync">Salvando…</div>
 
 <script src="config.js"></script>
-<script>window.VERSAO_WEB = '5a36b0a · 18/12 12:20';</script>
+<script>window.VERSAO_WEB = 'ba77b1c · 18/12 13:29';</script>
 <script src="api.js"></script>
 <script>
 /* ======================================================================= ícones */
@@ -1386,10 +1396,18 @@ function marcar(id) {
 
 /* ======================================================================= eventos */
 document.addEventListener('click', e => {
-  const t = e.target.closest('button,[data-edit],[data-fixo],[data-cat],[data-cxedit],[data-pes],[data-catedit],[data-reload],[data-go],a[data-novo],a[data-novofixo],a[data-movcx],[data-pinset],[data-pinoff],[data-pinlock],[data-publicar],[data-recarregar],[data-bioon],[data-biooff],[data-sair],[data-atualizarweb],[data-atalho],[data-senha],[data-share],[data-compart],[data-tema],[data-acerto],[data-acertoedit],[data-salvaracerto],[data-delacerto],[data-div],[data-dia],[data-novovenc],[data-novolanc],a[data-pref],a[data-per],[data-contaver],[data-conta],[data-tipoconta],[data-salvarconta],[data-delconta],a[data-lancfat],[data-pagconta],[data-abrir],[data-importar],[data-impconta],[data-impinv],[data-impmarca],[data-impgravar],[data-dstep],[data-diacfg],[data-diaativar],[data-selmodo],[data-selav],[data-seltodas],[data-selpagar],[data-colarcomp]');
+  const t = e.target.closest('button,[data-edit],[data-fixo],[data-cat],[data-cxedit],[data-pes],[data-catedit],[data-reload],[data-go],a[data-novo],a[data-novofixo],a[data-movcx],[data-pinset],[data-pinoff],[data-pinlock],[data-publicar],[data-recarregar],[data-bioon],[data-biooff],[data-sair],[data-atualizarweb],[data-atalho],[data-senha],[data-share],[data-compart],[data-tema],[data-acerto],[data-acertoedit],[data-salvaracerto],[data-delacerto],[data-div],[data-dia],[data-novovenc],[data-novolanc],a[data-pref],a[data-per],[data-contaver],[data-conta],[data-tipoconta],[data-salvarconta],[data-delconta],a[data-lancfat],[data-pagconta],[data-abrir],[data-importar],[data-impconta],[data-impinv],[data-impmarca],[data-impgravar],[data-dstep],[data-diacfg],[data-diaativar],[data-selmodo],[data-selav],[data-seltodas],[data-selpagar],[data-colarcomp],[data-agex],[data-agenv],[data-agmic],[data-aglimpar],[data-agchave]');
   if (!t) return;
   const ds = t.dataset;
   if (ds.pay) { e.stopPropagation(); return marcar(ds.pay); }
+  if (ds.agex) return enviarAgente(ds.agex);
+  if (ds.agenv) return enviarAgente(($('#agTxt') || {}).value);
+  if (ds.agmic) return falarAgente(t);
+  if (ds.aglimpar) { AG.hist = []; return desenharAgente(); }
+  if (ds.agchave) {
+    const v = ($('#fGem') || {}).value; t.disabled = true;
+    return call('apiAgenteChave', v).then(r => { toast('Assistente ativado ✓ (' + r.modelo + ')'); S.d.temAgente = true; abrirAgente(); }, () => { t.disabled = false; });
+  }
   if (ds.colarcomp) {
     return navigator.clipboard.read().then(itens => {
       for (const it of itens) { const tp = it.types.find(x => /^image\//.test(x)); if (tp) return it.getType(tp).then(lerComprovante); }
@@ -1589,6 +1607,7 @@ document.addEventListener('click', e => { if (e.target.closest('.catgrid') && S.
 
 $('#scrim').addEventListener('click', fechar);
 $('#fab').addEventListener('click', () => formLanc(null));
+$('#ai').addEventListener('click', () => abrirAgente());
 $('#eye').addEventListener('click', () => { S.oculto = !S.oculto; try { localStorage.setItem('oc_oculto', S.oculto ? '1' : '0'); } catch (e) { } render(); });
 $('#today').addEventListener('click', () => S.d && carregar(S.d.mesAtual));
 document.addEventListener('keydown', e => { if (e.key === 'Escape') fechar(); });
@@ -1679,6 +1698,75 @@ document.addEventListener('visibilitychange', () => {
   if (Date.now() - saiuEm >= TRAVA_VOLTA_SEG * 1000) travarAgora();
   else $('#lock').classList.remove('on');
 });
+
+/* ======================================================================= assistente (Gemini) */
+const AG = { hist: [], ocupado: false };
+const AG_EXEMPLOS = ['paguei a luz com Pix', 'passa o IPVA pro pagamento do dia 16', 'gastei 80 no mercado ontem no Pix', 'mais uma diária da creche', 'quanto falta pagar este mês?', 'desfaz'];
+
+function abrirAgente() {
+  const d = S.d; if (!d) return;
+  if (!d.temAgente) {
+    abrir('<h3>✨ Assistente<button data-close="1">×</button></h3>' +
+      '<p style="margin:0 0 12px">Fale ou escreva o que quer fazer — "paguei a luz com Pix", "passa o IPVA pro dia 16", "gastei 80 no mercado" — e ele mexe nas contas para você.</p>' +
+      (d.dono ? '<div class="note">Precisa de uma chave grátis do Gemini (uma vez):<br>1. Abra <a href="https://aistudio.google.com/apikey" target="_blank">aistudio.google.com/apikey</a> e entre com sua conta Google.<br>2. Toque em <b>Criar chave de API</b> e copie.<br>3. Cole aqui e salve.</div>' +
+        '<div class="f"><label>Chave do Gemini</label><input id="fGem" placeholder="AIza…" autocomplete="off" autocapitalize="off" spellcheck="false"></div>' +
+        '<button class="btn" data-agchave="1">Salvar e ativar</button>' +
+        '<div class="note" style="margin-top:10px;font-size:12px">No plano gratuito, o Google pode usar o que você manda ao assistente (frases, nomes de contas e valores) para melhorar os produtos dele. O resto do app não passa pelo Gemini.</div>'
+        : '<div class="note">Peça para o dono do app ativar o assistente em ✨ (precisa de uma chave do Gemini).</div>'));
+    return;
+  }
+  desenharAgente();
+  setTimeout(() => { const i = $('#agTxt'); if (i) i.focus(); }, 300);
+}
+
+function desenharAgente() {
+  const fala = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let h = '<h3>✨ Assistente<button data-close="1">×</button></h3><div class="agmsgs" id="agMsgs">';
+  if (!AG.hist.length) h += '<div class="agm ia">Oi! Me diga o que fazer com as contas. Ex.:</div><div class="pills">' + AG_EXEMPLOS.map(x => '<button class="chip" data-agex="' + esc(x) + '">' + esc(x) + '</button>').join('') + '</div>';
+  h += AG.hist.map(m => '<div class="agm ' + (m.role === 'user' ? 'eu' : 'ia') + '">' + esc(m.text) + (m.acoes && m.acoes.length ? '<span class="ac">' + m.acoes.map(esc).join('<br>') + '</span>' : '') + '</div>').join('');
+  if (AG.ocupado) h += '<div class="agm ia">…</div>';
+  h += '</div><div class="agin"><textarea id="agTxt" rows="1" placeholder="' + (fala ? 'Escreva ou toque no 🎙️' : 'Escreva ou use o 🎙️ do teclado') + '"></textarea>' +
+    (fala ? '<button class="mic" data-agmic="1" aria-label="Falar">🎙️</button>' : '') + '<button class="env" data-agenv="1" aria-label="Enviar">➤</button></div>' +
+    (AG.hist.length ? '<div style="text-align:center;margin-top:8px"><a data-aglimpar="1" style="color:var(--muted);font-size:12px">limpar conversa</a></div>' : '') +
+    siriHtml();
+  abrir(h);
+  const m = $('#agMsgs'); if (m) m.scrollTop = m.scrollHeight;
+  const tx = $('#agTxt');
+  if (tx) tx.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); enviarAgente(tx.value); } });
+}
+
+function enviarAgente(texto) {
+  texto = String(texto || '').trim(); if (!texto || AG.ocupado) return;
+  AG.hist.push({ role: 'user', text: texto }); AG.ocupado = true; desenharAgente();
+  call('apiAgente', AG.hist.map(m => ({ role: m.role, text: m.text })), S.chave).then(r => {
+    AG.ocupado = false; AG.hist.push({ role: 'model', text: r.resposta, acoes: r.acoes });
+    if (r.dados) aplicar(r.dados);
+    desenharAgente();
+  }, e => { AG.ocupado = false; AG.hist.push({ role: 'model', text: '⚠️ ' + String(e && e.message || e).replace(/^Error:\s*/, '') }); desenharAgente(); });
+}
+
+let AG_REC = null;
+function falarAgente(btn) {
+  const R = window.SpeechRecognition || window.webkitSpeechRecognition; if (!R) return;
+  if (AG_REC) { AG_REC.stop(); return; }
+  AG_REC = new R(); AG_REC.lang = 'pt-BR'; AG_REC.interimResults = true;
+  btn.classList.add('on');
+  AG_REC.onresult = e => { const t = Array.from(e.results).map(x => x[0].transcript).join(''); const tx = $('#agTxt'); if (tx) tx.value = t; };
+  AG_REC.onend = () => { btn.classList.remove('on'); AG_REC = null; const tx = $('#agTxt'); if (tx && tx.value.trim()) enviarAgente(tx.value); };
+  AG_REC.onerror = () => { btn.classList.remove('on'); AG_REC = null; toast('Não consegui ouvir. Use o 🎙️ do teclado.', true); };
+  AG_REC.start();
+}
+
+/** Pela Siri: atalho que dita, manda para o assistente e fala a resposta. */
+function siriHtml() {
+  const url = window.API_URL || S.d.appUrl || 'URL_DO_APP';
+  const txt = 'Crie um atalho chamado "Orçamento". Quando rodar: 1) Ditar texto (idioma português). 2) Obter conteúdo do URL ' + url +
+    ' com método POST e corpo JSON: "acao" = agente; "chave" = COLE_SUA_CHAVE_AQUI; "texto" = o Texto ditado. 3) Do dicionário retornado, pegue "r" e dentro dele "msg". 4) Falar esse texto.';
+  return '<details style="margin-top:14px"><summary style="font-weight:700;cursor:pointer">🗣️ Usar pela Siri ("E aí Siri, Orçamento")</summary>' +
+    '<div class="note" style="margin-top:8px">Use a mesma chave do atalho do Apple Pay (Mais › Apple Pay). Cole este texto em Atalhos › Descrever um atalho:</div>' +
+    '<textarea readonly style="width:100%;min-height:110px;border:1px solid var(--line);background:var(--bg);border-radius:12px;padding:10px;font:inherit;font-size:12px;color:inherit">' + esc(txt) + '</textarea>' +
+    '<button class="chip" data-copiar="' + esc(txt) + '">Copiar texto</button></details>';
+}
 
 /* ======================================================================= comprovante (print do Pix) */
 // O texto é lido NO APARELHO (tesseract.js, português) e só o texto vai para o servidor, que monta o lançamento.
