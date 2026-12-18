@@ -333,7 +333,7 @@ nav .fab svg{width:28px;height:28px}
 <div class="sync" id="sync">Salvando…</div>
 
 <script src="config.js"></script>
-<script>window.VERSAO_WEB = 'a7f1cf8 · 18/12 12:19';</script>
+<script>window.VERSAO_WEB = '5a36b0a · 18/12 12:20';</script>
 <script src="api.js"></script>
 <script>
 /* ======================================================================= ícones */
@@ -592,7 +592,7 @@ function vInicio() {
         if (pagos.length) {
           const k = 'p' + c.dia, mostra = S.abertos[k] ? pagos : pagos.slice(0, 6);
           x += '<div class="pagos"><div class="ph">✓ Já pago <span class="num">· ' + pagos.length + (pagos.length === 1 ? ' conta' : ' contas') + ' · <b class="money">' + brl(somaP) + '</b></span></div>' +
-            mostra.map(l => '<div class="pr" data-edit="' + l.id + '"><span>' + esc((catDe(l.cat).icone || '•')) + '</span><span class="pn">' + esc(l.desc) + '<small> · dia ' + l.dia + '</small></span><span class="num money">' + brl(l.valor) + '</span></div>').join('') +
+            mostra.map(l => '<div class="pr" data-edit="' + l.id + '"><span>' + esc(l.tipo === 'Guardar' ? cxDe(l.cx).icone : (catDe(l.cat).icone || '•')) + '</span><span class="pn">' + esc(l.desc) + '<small> · dia ' + l.dia + '</small></span><span class="num money">' + brl(l.valor) + '</span></div>').join('') +
             (pagos.length > 6 ? '<button class="chip" style="margin-top:6px" data-abrir="' + k + '">' + (S.abertos[k] ? 'mostrar menos' : '+ ' + (pagos.length - 6) + ' pagas') + '</button>' : '') + '</div>';
         }
         return x;
