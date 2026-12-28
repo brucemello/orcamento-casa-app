@@ -357,7 +357,7 @@ nav .fab svg{width:28px;height:28px}
 <div class="sync" id="sync">Salvando…</div>
 
 <script src="config.js"></script>
-<script>window.VERSAO_WEB = '6bad9bd · 28/12 17:25';</script>
+<script>window.VERSAO_WEB = '015764b · 28/12 18:45';</script>
 <script src="api.js"></script>
 <script>
 /* ======================================================================= ícones */
@@ -646,7 +646,7 @@ function filtroBusca(ls) {
   return ls.filter(l => norm(l.desc + ' ' + l.cat + ' ' + l.quem + ' ' + l.pag + ' ' + l.cx + ' ' + l.por).indexOf(q) >= 0);
 }
 const somaV = ls => ls.reduce((a, l) => a + l.valor, 0);
-const ehDiaDia = l => l.grupo === 'cartao' || l.grupo === 'avulso';
+const ehDiaDia = l => l.grupo === 'cartao' || (l.grupo === 'avulso' && l.status === 'pago'); // avulso pendente (ex.: IPVA) é conta a pagar
 const caixaBusca = () => '<div class="search" style="margin-top:12px">' + ic('search').replace('<svg', '<svg style="width:18px;height:18px;color:var(--muted)"') + '<input id="busca" placeholder="Buscar…" value="' + esc(S.busca) + '"></div>';
 
 /** lista agrupada por data (usada em Dia a dia e Próximos) */

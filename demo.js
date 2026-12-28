@@ -2690,7 +2690,7 @@ function gastar_(ls, hojeIso) {
   ls.forEach(l => {
     if (l.tipo === TIPO.rec) receitas += l.valor;
     else if (l.tipo === TIPO.resgatar) { /* resgate não é renda */ }
-    else if (l.tipo === TIPO.desp && (l.grupo === 'avulso' || l.grupo === 'cartao')) {
+    else if (l.tipo === TIPO.desp && (l.grupo === 'cartao' || (l.grupo === 'avulso' && l.status === 'pago'))) {
       if (l.data < hojeIso) antes += l.valor; else if (l.data === hojeIso) hoje += l.valor;
     } else contas += l.valor;
   });
@@ -2764,7 +2764,7 @@ function apiFrase(texto, chave) {
 /** Widget / Siri: resumo com a chave do atalho. */
 function resumoAtalho_(email) {
   const d = dadosMes_(mesAtual_(), email), g = d.gastar;
-  const falta = d.lancamentos.filter(l => l.status !== 'pago' && l.tipo !== TIPO.rec && l.grupo !== 'cartao' && l.grupo !== 'avulso').sort((a, b) => a.data < b.data ? -1 : 1);
+  const falta = d.lancamentos.filter(l => l.status !== 'pago' && l.tipo !== TIPO.rec && l.grupo !== 'cartao' && !(l.grupo === 'avulso' && l.status === 'pago')).sort((a, b) => a.data < b.data ? -1 : 1);
   return { ok: true, hoje: g.hoje, semana: g.semana, mes: g.mes, porDia: g.porDia, gastoHoje: g.hojeGasto, ult: g.ult,
     faltaPagar: r2_(falta.reduce((a, l) => a + l.valor, 0)), contasFaltam: falta.length,
     proxima: falta[0] ? { desc: falta[0].desc, valor: falta[0].valor, dia: falta[0].dia } : null,
