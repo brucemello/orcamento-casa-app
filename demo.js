@@ -1166,6 +1166,7 @@ function dadosMes_(chave, email) {
     proximos: base.lanc.filter(l => (l.chave === hoje || l.chave === prox) &&
       (l.data >= ini || l.status === 'pendente')).sort((a, b) => a.data - b.data).map(l => lancOut_(l, nomes)),
     resumo: resumo,
+    gastar: gastar_(base.lanc.filter(l => l.chave === hoje && (p.comCartoes || grupoLanc_(l) !== 'cartao')).map(l => lancOut_(l, nomes)), isoDe_(hojeD)),
     resumoProx: resumoMes_(baseRes, prox),
     atividade: atividade,
     acertos: resumoAcertos_(eu ? eu.nome : (solo || '')),
@@ -1179,7 +1180,7 @@ function dadosMes_(chave, email) {
     pin: travaAtiva_(),
     temPin: pinAtivo_(),
     temBio: credsBio_().length > 0,
-    temAtalho: atalhoAtivo_(),
+    temAtalho: atalhoAtivo_(), extras: chavesExtras_(),
     temSenha: senhaAtiva_(),
     temAgente: !!cfg_('GEMINI_API_KEY'),
     disparos: (function () { try { return JSON.parse(propsUsuario_().getProperty('ATK_LOG') || '[]'); } catch (e) { return []; } })(),
@@ -1429,12 +1430,13 @@ function rotear_(req) {
   if (req.acao === 'ping') return { ok: true };
   if (req.acao === 'atalho') return lancarAtalho_(req);
   if (req.acao === 'agente') return agenteAtalho_(req);
+  if (req.acao === 'resumo') return comChaveAtalho_(req, email => resumoAtalho_(email));
   const ACOES_ = {
     apiDados: apiDados, apiMarcar: apiMarcar, apiSalvar: apiSalvar, apiExcluir: apiExcluir, apiPrefs: apiPrefs,
     apiPinStatus: apiPinStatus, apiPinEntrar: apiPinEntrar, apiPinDefinir: apiPinDefinir, apiPinBloquear: apiPinBloquear,
     apiBioRegistrar: apiBioRegistrar, apiBioEntrar: apiBioEntrar, apiBioRemover: apiBioRemover,
     apiPublicar: apiPublicar, apiSair: apiSair, apiAtalhoChave: apiAtalhoChave, apiAtalhoRemover: apiAtalhoRemover,
-    apiSenhaDefinir: apiSenhaDefinir, apiAcerto: apiAcerto, apiConta: apiConta, apiImportar: apiImportar, apiDiarias: apiDiarias, apiDiariaConfig: apiDiariaConfig, apiMarcarVarios: apiMarcarVarios, apiLerComprovante: apiLerComprovante, apiAgente: apiAgente, apiAgenteChave: apiAgenteChave
+    apiSenhaDefinir: apiSenhaDefinir, apiAcerto: apiAcerto, apiConta: apiConta, apiImportar: apiImportar, apiDiarias: apiDiarias, apiDiariaConfig: apiDiariaConfig, apiMarcarVarios: apiMarcarVarios, apiLerComprovante: apiLerComprovante, apiAgente: apiAgente, apiAgenteChave: apiAgenteChave, apiFrase: apiFrase
   };
   const fn = ACOES_[req.acao];
   if (!fn) throw new Error('Ação inválida');
@@ -1609,14 +1611,18 @@ function apiBioRemover(credId) {
 // O iPhone chama POST /exec com {acao:'atalho', chave, valor, loja, cartao} a cada pagamento por aproximação.
 // A chave é só para isso (lança despesas); não abre o app nem lê dados.
 
-function apiAtalhoChave() {
+/** tipo: '' (Apple Pay/banco) | 'siri' | 'widget' — cada um tem sua chave; gerar uma não derruba as outras. */
+function apiAtalhoChave(tipo) {
   exigirApp_();
-  apiAtalhoRemover();
-  const chave = 'ap_' + aleatorio_().slice(0, 40), h = hashHex_(chave).slice(0, 32);
+  const slot = tipo === 'siri' || tipo === 'widget' ? 'ATK_' + tipo.toUpperCase() : 'ATK';
+  const antiga = propsUsuario_().getProperty(slot);
+  if (antiga) PropertiesService.getScriptProperties().deleteProperty('ATK_' + antiga);
+  const chave = (slot === 'ATK' ? 'ap_' : slot === 'ATK_SIRI' ? 'sr_' : 'wd_') + aleatorio_().slice(0, 40), h = hashHex_(chave).slice(0, 32);
   PropertiesService.getScriptProperties().setProperty('ATK_' + h, chaveUsuario_());
-  propsUsuario_().setProperty('ATK', h);
+  propsUsuario_().setProperty(slot, h);
   return { chave: chave };
 }
+function chavesExtras_() { const p = propsUsuario_(); return { siri: !!p.getProperty('ATK_SIRI'), widget: !!p.getProperty('ATK_WIDGET') }; }
 
 function apiAtalhoRemover() {
   exigirAcesso_();
@@ -1635,6 +1641,14 @@ function nomeLoja_(s) {
   s = String(s || '').replace(/[*_#]+/g, ' ').replace(/\s+/g, ' ').trim();
   if (!s) return 'Compra Apple Pay';
   return s === s.toUpperCase() ? s.toLowerCase().replace(/(^|\s)\S/g, c => c.toUpperCase()) : s;
+}
+
+function comChaveAtalho_(req, fn) {
+  const h = hashHex_(String(req.chave || '')).slice(0, 32);
+  const email = PropertiesService.getScriptProperties().getProperty('ATK_' + h);
+  if (!email || !autorizado_(email)) throw new Error('Chave do atalho inválida. Gere outra em Mais › Apple Pay e Siri.');
+  EMAIL_API_ = email;
+  return fn(email);
 }
 
 function lancarAtalho_(req) {
@@ -1656,7 +1670,7 @@ function lancarAtalho_(req) {
 function registrarDisparo_(req, resultado) {
   let l = [];
   try { l = JSON.parse(propsUsuario_().getProperty('ATK_LOG') || '[]'); } catch (e) { }
-  l.unshift({ em: Utilities.formatDate(new Date(), tz_(), 'dd/MM HH:mm'), loja: String(req.loja || (req.texto ? '“' + String(req.texto).replace(/\s+/g, ' ').slice(0, 60) + '”' : '')).slice(0, 64), valor: String(req.valor == null ? '' : req.valor).slice(0, 20), r: String(resultado).slice(0, 80) });
+  l.unshift({ em: Utilities.formatDate(new Date(), tz_(), 'dd/MM HH:mm'), loja: String(req.loja || req.frase || (req.texto ? '“' + String(req.texto).replace(/\s+/g, ' ').slice(0, 60) + '”' : '')).slice(0, 64), valor: String(req.valor == null ? '' : req.valor).slice(0, 20), r: String(resultado).slice(0, 80) });
   propsUsuario_().setProperty('ATK_LOG', JSON.stringify(l.slice(0, 10)));
 }
 
@@ -1747,6 +1761,7 @@ function textoDoAtalho_(req) {
 }
 
 function lancarAtalhoValido_(req, email) {
+  if (req.frase) return lancarFrase_(req.frase, email, 'siri');
   if (!req.valor && !req.texto) { const tx = textoDoAtalho_(req); if (tx) req.texto = tx; }
   if (req.texto && !req.valor) {
     const txt = String(req.titulo || '') + ' ' + String(req.texto);
@@ -2658,6 +2673,103 @@ function agenteAtalho_(req) {
   EMAIL_API_ = email;
   const r = agente_([{ role: 'user', text: String(req.texto || '') }], email);
   return { ok: true, msg: r.resposta, acoes: r.acoes };
+}
+
+// ---- src/app/Rapido.js
+/**
+ * Rapido.js — lançamento por frase (digitada no app ou falada pela Siri) e
+ * resumo "quanto posso gastar" (hoje / semana / mês) usado no Início e no widget.
+ */
+
+/** Pode gastar: (receitas − contas e guardado − dia a dia até ontem) ÷ dias que faltam. ls = lancOut_ do mês atual. */
+function gastar_(ls, hojeIso) {
+  const y = +hojeIso.slice(0, 4), m = +hojeIso.slice(5, 7), dia = +hojeIso.slice(8, 10), ult = new Date(y, m, 0).getDate();
+  const dow = new Date(y, m - 1, dia).getDay();                       // 0 = domingo
+  const fimSemana = Math.min(ult, dia + (dow === 0 ? 0 : 7 - dow));   // semana vai até domingo
+  let receitas = 0, contas = 0, antes = 0, hoje = 0;
+  ls.forEach(l => {
+    if (l.tipo === TIPO.rec) receitas += l.valor;
+    else if (l.tipo === TIPO.resgatar) { /* resgate não é renda */ }
+    else if (l.tipo === TIPO.desp && (l.grupo === 'avulso' || l.grupo === 'cartao')) {
+      if (l.data < hojeIso) antes += l.valor; else if (l.data === hojeIso) hoje += l.valor;
+    } else contas += l.valor;
+  });
+  const restam = ult - dia + 1, livre = receitas - contas - antes, porDia = livre / restam;
+  const r = x => Math.round(x * 100) / 100;
+  return { receitas: r(receitas), contas: r(contas), antes: r(antes), hojeGasto: r(hoje), restam: restam, ult: ult, livre: r(livre), porDia: r(porDia),
+    hoje: r(porDia - hoje), semana: r(porDia * (fimSemana - dia + 1) - hoje), mes: r(livre - hoje), diasSemana: fimSemana - dia + 1 };
+}
+
+/**
+ * Lê uma frase como "gastei 35,90 na padaria no nubank", "uber 23", "recebi 500 do freela ontem".
+ * Devolve { tipo, valor, desc, data, pag } ou null se não achar valor.
+ */
+function lerFrase_(texto, contas) {
+  let t = String(texto || '').replace(/\s+/g, ' ').trim();
+  if (!t) return null;
+  const n0 = norm_(t);
+  const receita = /\b(recebi|ganhei|entrou|caiu|salario|reembolso)\b/.test(n0);
+  // valor: "R$ 35,90" | "35,90" | "35.90" | "35 reais e 90 (centavos)" | "1.200"
+  let valor = 0, mv = t.match(/(\d+)\s*rea(?:is|l)\s*e\s*(\d{1,2})(?:\s*centavos?)?/i);
+  if (mv) { valor = +mv[1] + +mv[2] / 100; t = t.replace(mv[0], ' '); }
+  else {
+    mv = t.match(/(?:R\$\s?)?(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)(?:\s*(?:reais|real|conto|pila))?/i);
+    if (mv) { valor = num_(mv[1].indexOf(',') < 0 && /\.\d{3}$/.test(mv[1]) ? mv[1].replace(/\./g, '') : mv[1]); t = t.replace(mv[0], ' '); }
+  }
+  if (!valor) return null;
+  // data
+  const hoje = new Date(); let data = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
+  if (/\bontem\b/i.test(t)) { data.setDate(data.getDate() - 1); t = t.replace(/\bontem\b/i, ' '); }
+  else if (/\banteontem\b/i.test(t)) { data.setDate(data.getDate() - 2); t = t.replace(/\banteontem\b/i, ' '); }
+  t = t.replace(/\bhoje\b/i, ' ');
+  // conta / cartão citado
+  let pag = '';
+  if (contas && contas.length) {
+    const c = contaDoPag_(t, contas);
+    if (c) {
+      pag = c.nome;
+      [c.nome].concat(String(c.reconhecer || '').split(',')).map(x => x.trim()).filter(x => x.length > 2 && !/^cart[aã]o$/i.test(x)).forEach(w => {
+        t = t.replace(new RegExp('(?:\\b(?:no|na|com o|com a|com|pelo|pela)\\s+)?(?:cart[aã]o\\s+(?:do\\s+|da\\s+)?)?' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'ig'), ' ');
+      });
+    }
+  }
+  const mp = t.match(/\b(?:no|com|via|pelo)\s+(pix|d[eé]bito|dinheiro|cr[eé]dito)\b/i);
+  if (mp && !pag) { pag = mp[1].charAt(0).toUpperCase() + mp[1].slice(1).toLowerCase(); t = t.replace(mp[0], ' '); }
+  // descrição: tira verbos e preposições soltas
+  t = t.replace(/\b(gastei|paguei|comprei|compra|gasto|recebi|ganhei|entrou|caiu|foi|de|do|da|dos|das|no|na|nos|nas|em|com|um|uma|pra|para|o|a|reais|real|r\$)\b/gi, ' ').replace(/[^\p{L}\p{N}&'\- ]/gu, ' ').replace(/\s+/g, ' ').trim();
+  const desc = t ? (t === t.toUpperCase() ? nomeLoja_(t) : t.charAt(0).toUpperCase() + t.slice(1)) : (receita ? 'Receita' : 'Gasto');
+  return { tipo: receita ? TIPO.rec : TIPO.desp, valor: Math.round(valor * 100) / 100, desc: desc, data: data, pag: pag };
+}
+
+function lancarFrase_(texto, email, origem) {
+  let contas = [];
+  try { contas = lerContas_().filter(c => c.ativo); } catch (e) { }
+  const f = lerFrase_(texto, contas);
+  if (!f) throw new Error('Não entendi o valor. Diga algo como "35 reais padaria".');
+  const base = lerBase_(), eu = pessoaDe_(base, email);
+  const id = salvarLanc_({ tipo: f.tipo, desc: f.desc, cat: categoriaPara_(f.desc, f.tipo), valor: f.valor, data: f.data,
+    quem: eu ? eu.nome : CASA, pag: f.pag, status: 'pago' }, email, origem || 'app');
+  return { id: id, f: f, msg: (f.tipo === TIPO.rec ? '💰 ' : '✅ ') + f.desc + ' ' + brl_(f.valor) + (f.pag ? ' · ' + f.pag : '') + ' lançado' };
+}
+
+/** App: caixa "Lançar rápido" do Início. */
+function apiFrase(texto, chave) {
+  const email = exigirApp_();
+  const r = lancarFrase_(texto, email, 'app');
+  const d = dadosMes_(chaveValida_(chave, prefs_()), email);
+  d.lancado = { id: typeof r.id === 'string' ? r.id : '', msg: r.msg };
+  return d;
+}
+
+/** Widget / Siri: resumo com a chave do atalho. */
+function resumoAtalho_(email) {
+  const d = dadosMes_(mesAtual_(), email), g = d.gastar;
+  const falta = d.lancamentos.filter(l => l.status !== 'pago' && l.tipo !== TIPO.rec && l.grupo !== 'cartao' && l.grupo !== 'avulso').sort((a, b) => a.data < b.data ? -1 : 1);
+  return { ok: true, hoje: g.hoje, semana: g.semana, mes: g.mes, porDia: g.porDia, gastoHoje: g.hojeGasto, ult: g.ult,
+    faltaPagar: r2_(falta.reduce((a, l) => a + l.valor, 0)), contasFaltam: falta.length,
+    proxima: falta[0] ? { desc: falta[0].desc, valor: falta[0].valor, dia: falta[0].dia } : null,
+    atualizado: Utilities.formatDate(new Date(), tz_(), 'HH:mm'),
+    texto: 'Hoje dá para gastar ' + brl_(Math.max(0, g.hoje)) + '. Na semana ' + brl_(Math.max(0, g.semana)) + ' e no mês ' + brl_(Math.max(0, g.mes)) + '.' };
 }
 
 /* demo-seed.js — dados fictícios do modo demonstração (casal Ana e Pedro), relativos ao mês atual. */
