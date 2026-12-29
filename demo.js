@@ -1701,7 +1701,9 @@ function registrarDisparo_(req, resultado) {
  */
 function lerPix_(texto) {
   const t = String(texto || '').replace(/\s+/g, ' ').trim(), n = norm_(t);
-  if (!/\bpix\b/.test(n)) return null;
+  // Pix, ou transferência sem cartão (alguns bancos, como o BTG, avisam "Transferência enviada… para Fulano" sem a palavra Pix)
+  const transf = /transfer[eê]ncia|\bted\b|\btransferiu\b/.test(n) || (/\b(enviou|enviad[ao]|valor enviado)\b/.test(n) && /\bpara\b/.test(n));
+  if (!/\bpix\b/.test(n) && !(transf && !/cart[aã]o|compra|credito|debito|fatura|boleto/.test(n))) return null;
   if (/agendad|cancelad|devolu|devolvid|estorn|nao (foi )?(realizad|conclu|efetuad)|falh|recusad|limite|chave pix|cadastr|cobranca|qr ?code gerado|aguardando/.test(n)) return { ignorar: true };
   let dir = '';
   if (/pix recebido|recebeu|recebido de|caiu|chegou um pix/.test(n)) dir = 'entrou';
@@ -2334,7 +2336,7 @@ function apiImportar(itens, op, chave) {
   base.lanc.forEach(l => { const m = String(l.obs || '').match(/fitid:(\S+)/); if (m) fitids[m[1]] = 1; });
   const prev = itens.map(x => {
     const data = dataIso_(x.data), valor = Math.abs(num_(x.valor)), tipo = tipoNorm_(x.tipo) === TIPO.rec ? TIPO.rec : TIPO.desp;
-    const desc = nomeLoja_(String(x.desc || '').slice(0, 80));
+    const desc = descExtrato_(String(x.desc || '').slice(0, 80), tipoNorm_(x.tipo) === TIPO.rec);
     if (!data || !valor) return { ok: false, motivo: 'linha inválida', desc: desc };
     const fitid = String(x.fitid || '').replace(/\s/g, '').slice(0, 60);
     const dup = (fitid && fitids[fitid]) || base.lanc.some(l => l.tipo === tipo && Math.abs(l.valor - valor) < 0.005 && Math.abs(l.data - data) <= 2 * 864e5);
@@ -2355,6 +2357,15 @@ function apiImportar(itens, op, chave) {
   const d = dadosMes_(chaveValida_(chave, prefs_()), email);
   d.importados = novos.length;
   return d;
+}
+
+/** "PIX TRANSF JOAO S 05/12" → "Pix para Joao S"; "PIX RECEBIDO MARIA" → "Pix de Maria". */
+function descExtrato_(d, entrada) {
+  const m = d.match(/^\s*(?:pix|ted|transf(?:er[eê]ncia)?)\b\s*(?:transf(?:er[eê]ncia)?|enviad[oa]|env|emitid[oa]|recebid[oa]|rec|qrs|qr ?code|-|:)*\s*(.*)$/i);
+  if (!m || !m[1]) return nomeLoja_(d);
+  const resto = m[1].replace(/^[-–:\s]+/, '').replace(/\s+\d{2}\/\d{2}(\/\d{2,4})?\s*$/, '').replace(/[-–:]\s*$/, '').trim();
+  if (!resto) return nomeLoja_(d);
+  return (entrada ? 'Pix de ' : 'Pix para ') + nomeLoja_(resto);
 }
 
 // ---- src/app/Relatorios.js

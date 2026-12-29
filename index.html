@@ -357,7 +357,7 @@ nav .fab svg{width:28px;height:28px}
 <div class="sync" id="sync">Salvando…</div>
 
 <script src="config.js"></script>
-<script>window.VERSAO_WEB = '97990ca · 29/12 16:39';</script>
+<script>window.VERSAO_WEB = 'd55e10a · 29/12 17:59';</script>
 <script src="api.js"></script>
 <script>
 /* ======================================================================= ícones */
@@ -1294,13 +1294,33 @@ function formImportar() {
     ((S.d.contas || []).length ? '<div class="f"><label>De qual conta ou cartão?</label><div class="pills">' + S.d.contas.map(c => '<button data-impconta="' + esc(c.nome) + '">' + esc(c.icone + ' ' + c.nome) + '</button>').join('') + '</div></div>' : '') +
     '<label class="btn" style="display:block;text-align:center;cursor:pointer">📄 Escolher arquivo<input type="file" id="fExtrato" accept=".ofx,.qfx,.csv,.txt,text/csv,application/x-ofx" hidden></label><div id="impPrev"></div>');
 }
+const ehPixImp = x => /\bpix\b|transf|\bted\b/i.test(x.desc);
+function paraMimImp(x) {
+  const eu = norm(((S.d && S.d.eu && S.d.eu.nome) || '').split(' ')[0]);
+  return eu.length > 2 && x.tipo === 'Despesa' && ehPixImp(x) && new RegExp('\\b' + eu + '\\b').test(norm(x.desc));
+}
+function visivelImp(x) {
+  const im = S.imp;
+  if (!x.ok) return false;
+  if (im.mes && x.data.slice(0, 7) !== im.mes) return false;
+  if (im.filtro === 'pix' && !(x.tipo === 'Despesa' && ehPixImp(x))) return false;
+  return true;
+}
+function marcarPadraoImp() {
+  const im = S.imp;
+  im.marcar = im.previa.map(x => visivelImp(x) && !x.dup && !paraMimImp(x) && !/pagamento (recebido|de fatura|fatura)|pgto fatura/i.test(x.desc));
+}
 function desenharPrevia() {
   const im = S.imp, p = im.previa || [];
-  const ok = p.filter(x => x.ok), novos = ok.filter((x, i) => im.marcar[i]);
-  let h = '<div class="dayh" style="margin-top:14px"><span>' + ok.length + ' no arquivo · ' + ok.filter(x => x.dup).length + ' duplicados</span><span class="num money">' + brl(novos.reduce((a, x) => a + (x.tipo === 'Receita' ? x.valor : -x.valor), 0)) + '</span></div>';
+  const ok = p.filter(x => x.ok), novos = ok.filter((x, i) => im.marcar[p.indexOf(x)]);
+  const meses = [...new Set(ok.map(x => x.data.slice(0, 7)))].sort();
+  let fh = '<div class="pills" style="margin-top:12px">' + [['', 'Tudo'], ['pix', 'Só Pix enviados']].map(x => '<button class="' + ((im.filtro || '') === x[0] ? 'on' : '') + '" data-impfiltro="' + x[0] + '">' + x[1] + '</button>').join('') + '</div>';
+  if (meses.length > 1) fh += '<div class="pills" style="margin-top:8px">' + [['', 'Todos os meses']].concat(meses.map(m => [m, mesNome(m, true)])).map(x => '<button class="' + ((im.mes || '') === x[0] ? 'on' : '') + '" data-impmes="' + x[0] + '">' + x[1] + '</button>').join('') + '</div>';
+  const vis = ok.filter(visivelImp);
+  let h = fh + '<div class="dayh" style="margin-top:14px"><span>' + vis.length + ' na lista · ' + vis.filter(x => x.dup).length + ' duplicados' + (vis.some(paraMimImp) ? ' · ' + vis.filter(paraMimImp).length + ' para você' : '') + '</span><span class="num money">' + brl(novos.reduce((a, x) => a + (x.tipo === 'Receita' ? x.valor : -x.valor), 0)) + '</span></div>';
   if (!im.ofx) h += '<div class="sw" style="border-top:0;padding-top:0"><div><b>Valores positivos são gastos</b><small>Ligue para fatura de cartão (ex.: CSV da fatura Nubank)</small></div><button class="tog' + (im.inverter ? ' on' : '') + '" data-impinv="1"></button></div>';
-  h += '<div class="card list" style="max-height:50vh;overflow:auto">' + p.map((x, i) => !x.ok ? '' :
-    '<div class="row" data-impmarca="' + i + '" style="' + (im.marcar[i] ? '' : 'opacity:.45') + '"><button class="chk' + (im.marcar[i] ? ' on' : '') + '" data-impmarca="' + i + '">' + ic('check', 3) + '</button><div class="nm"><div>' + esc(x.desc) + (x.dup ? ' <span class="por" style="background:#fdecec;color:var(--desp)">duplicado</span>' : '') + '</div><small>' + x.data.slice(8) + '/' + x.data.slice(5, 7) + ' · ' + esc(x.cat) + '</small></div>' +
+  h += '<div class="card list" style="max-height:50vh;overflow:auto">' + p.map((x, i) => !visivelImp(x) ? '' :
+    '<div class="row" data-impmarca="' + i + '" style="' + (im.marcar[i] ? '' : 'opacity:.45') + '"><button class="chk' + (im.marcar[i] ? ' on' : '') + '" data-impmarca="' + i + '">' + ic('check', 3) + '</button><div class="nm"><div>' + esc(x.desc) + (x.dup ? ' <span class="por" style="background:#fdecec;color:var(--desp)">duplicado</span>' : '') + (paraMimImp(x) ? ' <span class="por">para você</span>' : '') + '</div><small>' + x.data.slice(8) + '/' + x.data.slice(5, 7) + ' · ' + esc(x.cat) + '</small></div>' +
     '<div class="v num ' + (x.tipo === 'Receita' ? 'rec' : 'desp') + ' money">' + (x.tipo === 'Receita' ? '+' : '−') + ' ' + brl(x.valor) + '</div></div>').join('') + '</div>';
   h += '<button class="btn" data-impgravar="1"' + (novos.length ? '' : ' disabled') + '>Importar ' + novos.length + ' lançamento' + (novos.length === 1 ? '' : 's') + '</button>';
   $('#impPrev').innerHTML = h;
@@ -1311,7 +1331,7 @@ function previaImportar() {
   im.enviar = itens;
   $('#impPrev').innerHTML = '<div class="empty">Conferindo duplicados…</div>';
   call('apiImportar', itens.map(x => ({ data: x.data, valor: x.valor, tipo: x.tipo, desc: x.desc, fitid: x.fitid || '' })), {}, S.chave).then(r => {
-    im.previa = r.previa; im.marcar = r.previa.map(x => x.ok && !x.dup && !/pagamento (recebido|de fatura|fatura)|pgto fatura/i.test(x.desc)); desenharPrevia();
+    im.previa = r.previa; marcarPadraoImp(); desenharPrevia();
   });
 }
 document.addEventListener('submit', e => {
@@ -1473,7 +1493,7 @@ function marcar(id) {
 
 /* ======================================================================= eventos */
 document.addEventListener('click', e => {
-  const t = e.target.closest('button,[data-edit],[data-fixo],[data-cat],[data-cxedit],[data-pes],[data-catedit],[data-reload],[data-go],a[data-novo],a[data-novofixo],a[data-movcx],[data-pinset],[data-pinoff],[data-pinlock],[data-publicar],[data-recarregar],[data-bioon],[data-biooff],[data-sair],[data-atualizarweb],[data-atalho],[data-senha],[data-share],[data-compart],[data-tema],[data-acerto],[data-acertoedit],[data-salvaracerto],[data-delacerto],[data-div],[data-dia],[data-novovenc],[data-novolanc],a[data-pref],a[data-per],[data-contaver],[data-conta],[data-tipoconta],[data-salvarconta],[data-delconta],a[data-lancfat],[data-pagconta],[data-abrir],[data-importar],[data-impconta],[data-impinv],[data-impmarca],[data-impgravar],[data-dstep],[data-diacfg],[data-diaativar],[data-selmodo],[data-selav],[data-seltodas],[data-selpagar],[data-colarcomp],[data-agex],[data-agenv],[data-agmic],[data-aglimpar],[data-agchave],[data-compusar],[data-gastar],[data-siri],[data-widget],[data-atab],[data-afiltro],[data-pixcasa]');
+  const t = e.target.closest('button,[data-edit],[data-fixo],[data-cat],[data-cxedit],[data-pes],[data-catedit],[data-reload],[data-go],a[data-novo],a[data-novofixo],a[data-movcx],[data-pinset],[data-pinoff],[data-pinlock],[data-publicar],[data-recarregar],[data-bioon],[data-biooff],[data-sair],[data-atualizarweb],[data-atalho],[data-senha],[data-share],[data-compart],[data-tema],[data-acerto],[data-acertoedit],[data-salvaracerto],[data-delacerto],[data-div],[data-dia],[data-novovenc],[data-novolanc],a[data-pref],a[data-per],[data-contaver],[data-conta],[data-tipoconta],[data-salvarconta],[data-delconta],a[data-lancfat],[data-pagconta],[data-abrir],[data-importar],[data-impconta],[data-impfiltro],[data-impmes],[data-impinv],[data-impmarca],[data-impgravar],[data-dstep],[data-diacfg],[data-diaativar],[data-selmodo],[data-selav],[data-seltodas],[data-selpagar],[data-colarcomp],[data-agex],[data-agenv],[data-agmic],[data-aglimpar],[data-agchave],[data-compusar],[data-gastar],[data-siri],[data-widget],[data-atab],[data-afiltro],[data-pixcasa]');
   if (!t) return;
   const ds = t.dataset;
   if (ds.pay) { e.stopPropagation(); return marcar(ds.pay); }
@@ -1571,6 +1591,8 @@ document.addEventListener('click', e => {
   if (ds.widget === 'novo') return call('apiAtalhoChave', 'widget').then(r => { abrir(widgetHtml(r.chave)); carregar(S.chave); });
   if (ds.importar) return formImportar();
   if (ds.impconta && S.imp) { S.imp.conta = S.imp.conta === ds.impconta ? '' : ds.impconta; t.parentNode.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.impconta === S.imp.conta)); return; }
+  if (ds.impfiltro !== undefined && S.imp) { S.imp.filtro = ds.impfiltro; marcarPadraoImp(); return desenharPrevia(); }
+  if (ds.impmes !== undefined && S.imp) { S.imp.mes = ds.impmes; marcarPadraoImp(); return desenharPrevia(); }
   if (ds.impinv && S.imp) { S.imp.inverter = !S.imp.inverter; return previaImportar(); }
   if (ds.impmarca !== undefined && S.imp) { e.stopPropagation(); const i = +ds.impmarca; S.imp.marcar[i] = !S.imp.marcar[i]; return desenharPrevia(); }
   if (ds.impgravar && S.imp) {
