@@ -2338,15 +2338,36 @@ function apiImportar(itens, op, chave) {
   if (itens.length > 1500) throw new Error('Arquivo grande demais (máx. 1500 lançamentos por vez).');
   const base = lerBase_(), eu = pessoaDe_(base, email);
   const fitids = {};
-  base.lanc.forEach(l => { const m = String(l.obs || '').match(/fitid:(\S+)/); if (m) fitids[m[1]] = 1; });
+  base.lanc.forEach(l => { const m = String(l.obs || '').match(/fitid:(\S+)/); if (m) fitids[m[1]] = l; });
+  // 1ª passada: lê as linhas e resolve FITID
   const prev = itens.map(x => {
     const data = dataIso_(x.data), valor = Math.abs(num_(x.valor)), tipo = tipoNorm_(x.tipo) === TIPO.rec ? TIPO.rec : TIPO.desp;
     const desc = descExtrato_(String(x.desc || '').slice(0, 80), tipoNorm_(x.tipo) === TIPO.rec);
     if (!data || !valor) return { ok: false, motivo: 'linha inválida', desc: desc };
     const fitid = String(x.fitid || '').replace(/\s/g, '').slice(0, 60);
-    const dup = (fitid && fitids[fitid]) || base.lanc.some(l => l.tipo === tipo && Math.abs(l.valor - valor) < 0.005 && Math.abs(l.data - data) <= 2 * 864e5);
-    return { ok: true, dup: !!dup, data: isoDe_(data), valor: valor, tipo: tipo, desc: desc, cat: categoriaPara_(desc, tipo), fitid: fitid };
+    const p = { ok: true, dup: false, dupNivel: '', dupDe: '', data: isoDe_(data), valor: valor, tipo: tipo, desc: desc, cat: categoriaPara_(desc, tipo), fitid: fitid, _d: data };
+    if (fitid && fitids[fitid]) marcarDup_(p, fitids[fitid], 'certo');
+    return p;
   });
+  // 2ª passada: mesmo valor e tipo a até 3 dias. Cada lançamento existente segura no máximo UMA linha do arquivo
+  // (dois Pix de 247 em dias seguidos são dois); os pares mais parecidos (nome em comum, data mais perto) ganham primeiro.
+  const pares = [];
+  prev.forEach((p, i) => {
+    if (!p.ok || p.dup) return;
+    base.lanc.forEach(l => {
+      if (l.tipo !== p.tipo || Math.abs(l.valor - p.valor) >= 0.005) return;
+      const dias = Math.abs(l.data - p._d) / 864e5;
+      if (dias <= 3) pares.push({ i: i, l: l, dias: dias, nome: palavrasIguais_(l.desc, p.desc) });
+    });
+  });
+  const usados = {};
+  pares.sort((a, b) => (b.nome - a.nome) || (a.dias - b.dias)).forEach(c => {
+    const p = prev[c.i];
+    if (p.dup || usados[c.l.id]) return;
+    usados[c.l.id] = 1;
+    marcarDup_(p, c.l, (c.nome || c.dias <= 1) ? 'certo' : 'talvez');
+  });
+  prev.forEach(p => { delete p._d; });
   if (!op.gravar) return { previa: prev };
   const novos = prev.filter((p, i) => p.ok && (itens[i].incluir !== false) && (!p.dup || itens[i].incluir === true));
   if (novos.length) comLock_(() => {
@@ -2366,11 +2387,24 @@ function apiImportar(itens, op, chave) {
 
 /** "PIX TRANSF JOAO S 05/12" → "Pix para Joao S"; "PIX RECEBIDO MARIA" → "Pix de Maria". */
 function descExtrato_(d, entrada) {
-  const m = d.match(/^\s*(?:pix|ted|transf(?:er[eê]ncia)?)\b\s*(?:transf(?:er[eê]ncia)?|enviad[oa]|env|emitid[oa]|recebid[oa]|rec|qrs|qr ?code|-|:)*\s*(.*)$/i);
+  const m = d.match(/^\s*(?:pix|ted|transf(?:er[eê]ncia)?)\b\s*(?:(?:transf(?:er[eê]ncia)?|enviad[oa]|env|emitid[oa]|recebid[oa]|rec|qrs|qr ?code|qr|-|:)\s*)*(.*)$/i);
   if (!m || !m[1]) return nomeLoja_(d);
   const resto = m[1].replace(/^[-–:·\s]+/, '').replace(/\s*\d{2}\/\d{2}(\/\d{2,4})?\s*$/, '').replace(/[-–:]\s*$/, '').trim();
   if (!resto) return nomeLoja_(d);
   return (entrada ? 'Pix de ' : 'Pix para ') + nomeLoja_(resto);
+}
+
+/** Quantas palavras de nome (3+ letras, fora termos de banco) as duas descrições têm em comum. */
+function palavrasIguais_(a, b) {
+  const fora = /^(pix|para|enviado|enviada|recebido|compra|debito|credito|autorizada|pagamento|boleto|conta|cartao|transf|transferencia|ted|qr|code|ltda|com|br|sa|de|da|do|dos|das)$/;
+  const ws = t => norm_(t).split(/[^a-z0-9]+/).filter(w => w.length >= 3 && !fora.test(w));
+  const A = ws(a), B = ws(b);
+  return A.filter(w => B.indexOf(w) >= 0).length;
+}
+
+function marcarDup_(p, l, nivel) {
+  p.dup = true; p.dupNivel = nivel;
+  p.dupDe = l.desc ? l.desc + ' · ' + Utilities.formatDate(l.data, tz_(), 'dd/MM') + (l.pag ? ' · ' + l.pag : '') : '';
 }
 
 // ---- src/app/Relatorios.js

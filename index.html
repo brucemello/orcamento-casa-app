@@ -357,7 +357,7 @@ nav .fab svg{width:28px;height:28px}
 <div class="sync" id="sync">Salvando…</div>
 
 <script src="config.js"></script>
-<script>window.VERSAO_WEB = 'cc980d5 · 29/12 18:21';</script>
+<script>window.VERSAO_WEB = '28ec30b · 29/12 18:37';</script>
 <script src="api.js"></script>
 <script>
 /* ======================================================================= ícones */
@@ -1319,9 +1319,14 @@ async function linhasDoPdf(buf) {
       const y = it.transform[5], x = it.transform[4];
       let l = porY.find(r => Math.abs(r.y - y) < 3);
       if (!l) porY.push(l = { y: y, partes: [] });
-      l.partes.push({ x: x, t: it.str });
+      l.partes.push({ x: x, w: it.width || 0, t: it.str });
     });
-    porY.sort((a, b) => b.y - a.y).forEach(l => out.push(l.partes.sort((a, b) => a.x - b.x).map(p => p.t).join(' ').replace(/\s+/g, ' ').trim()));
+    // junta pedaços colados (acento separado: "MAGALH" + "Ã" + "ES") sem espaço; com espaço quando há vão
+    porY.sort((a, b) => b.y - a.y).forEach(l => {
+      const ps = l.partes.sort((a, b) => a.x - b.x); let t = '';
+      ps.forEach((p, i) => { const ant = ps[i - 1]; t += (ant && p.x - (ant.x + ant.w) > 1.5 ? ' ' : '') + p.t; });
+      out.push(t.normalize('NFC').replace(/\s+/g, ' ').trim());
+    });
   }
   return out;
 }
@@ -1330,37 +1335,80 @@ const MESES_PT = ['janeiro', 'fevereiro', 'marco', 'abril', 'maio', 'junho', 'ju
 function lerLinhasExtrato(linhas, hojeIso) {
   const hoje = hojeIso || new Date().toISOString().slice(0, 10);
   let ano = +hoje.slice(0, 4);
-  const mAno = linhas.join(' ').match(/\b\d{2}\/\d{2}\/(20\d{2})\b/) || linhas.join(' ').match(/\b(?:de\s+)?(20\d{2})\b/);
+  const tudo = linhas.join(' ');
+  const mAno = tudo.match(/\b\d{2}\/\d{2}\/(20\d{2})\b/) || tudo.match(/\b(?:de\s+)?(20\d{2})\b/);
   if (mAno) ano = +mAno[1];
   const iso = (d, m, a) => (a ? (String(a).length === 2 ? '20' + a : a) : ano) + '-' + String(m).padStart(2, '0') + '-' + String(d).padStart(2, '0');
   const RE_VAL = /(?:^|\s)([-–−+]?\s?(?:R\$\s?)?[-–−]?\s?\d{1,3}(?:\.\d{3})*,\d{2})\s*([DC])?\s*$/;
-  const IGNORA = /^(saldo|saldo do dia|saldo anterior|saldo final|total|extrato|lan[cç]amentos|data|descri[cç][aã]o|valor|ag[eê]ncia|conta|per[ií]odo|p[aá]gina|cpf|cnpj|cliente|recentes|futuros|entradas e sa[ií]das)\b/i;
-  const out = []; let dataAtual = '', buffer = [];
+  const valorDe = mv => { let v = numBR(mv[1].replace(/\s/g, '').replace(/[–−]/g, '-')); if (mv[2] === 'D') v = -Math.abs(v); else if (mv[2] === 'C') v = Math.abs(v); return v; };
+  const item = (data, v, desc) => ({ data: data, valor: Math.abs(v), tipo: v < 0 ? 'Despesa' : 'Receita', desc: limparDescPdf(desc) || 'Lançamento', bruto: v });
+  const out = [];
+  // 1) BTG: "30/11/2026 07h40 Categoria Transação Descrição -R$ 16,04"
+  const RE_BTG = /^(\d{2})\/(\d{2})\/(\d{4})\s+\d{1,2}h\d{2}\s+(.*)$/;
+  if (linhas.filter(l => RE_BTG.test(l)).length >= 2) {
+    const RE_TR = /(Pix autom[aá]tico enviado|Pix agendado enviado|Pix enviado|Pix recebido|Compra no d[eé]bito n[aã]o autorizada|Compra no d[eé]bito autorizada|Compra no d[eé]bito|Compra no cr[eé]dito|Pagamento de conta|Pagamento de boleto|Pagamento de fatura|Transfer[eê]ncia enviada|Transfer[eê]ncia recebida|TED enviada|TED recebida|Estorno|Resgate|Aplica[cç][aã]o|Saldo Di[aá]rio)\s*(.*)$/i;
+    let antes = '';
+    linhas.forEach(l => {
+      const m = l.match(RE_BTG);
+      // descrição longa quebra em 3 linhas (metade acima da linha com data): guarda a de cima se parecer nome (3+ palavras)
+      if (!m) { antes = !RE_VAL.test(l) && l.split(' ').length >= 3 && !/categoria|^saldo|^data e hora|ouvidoria|btg pactual/i.test(l) ? l : ''; return; }
+      const prefixo = antes; antes = '';
+      const mv = m[4].match(RE_VAL); if (!mv) return;
+      const corpo = m[4].slice(0, mv.index).trim(), mt = corpo.match(RE_TR);
+      if (mt && /saldo|n[aã]o autorizada|estorno/i.test(mt[1])) return;
+      const v = valorDe(mv); if (isNaN(v) || !v) return;
+      out.push(item(iso(m[1], m[2], m[3]), v, mt ? mt[1] + ' ' + (prefixo ? prefixo + ' ' : '') + mt[2] : corpo));
+    });
+    return out;
+  }
+  // 2) tabela com data no início da linha (Itaú e parecidos); linhas seguintes sem data continuam a descrição
+  const RE_LIN = /^(\d{2})\/(\d{2})(?:\/(\d{2,4}))?\s+(.+)$/;
+  const tabela = linhas.filter(l => RE_LIN.test(l) && RE_VAL.test(l)).length >= 2;
+  if (tabela) {
+    let ult = null;
+    linhas.forEach(l => {
+      const m = l.match(RE_LIN), mv = l.match(RE_VAL);
+      if (m && mv) {
+        const corpo = m[4].slice(0, m[4].length - (l.length - mv.index)).trim();
+        ult = null;
+        if (/^saldo/i.test(norm(corpo))) return;
+        const v = valorDe(mv); if (isNaN(v) || !v) return;
+        out.push(ult = item(iso(m[1], m[2], m[3]), v, corpo)); ult.cru = corpo;
+      } else if (ult && !mv && !m && l.length < 60 && !/^(data|descri|saldo|lan[cç]amentos|posi[cç])/i.test(norm(l))) {
+        // "CODE BOTANICO SP LTDA" depois de "PAGAMENTO DE PIX QR AUTO POSTO JARDIM": o CODE é da 1ª coluna
+        ult.cru = /PIX QR$|PIX QR /i.test(ult.cru) && /^CODE\b/i.test(l) ? ult.cru.replace(/PIX QR\b/i, 'PIX QR CODE') + ' ' + l.replace(/^CODE\s*/i, '') : ult.cru + ' ' + l;
+        ult.desc = limparDescPdf(ult.cru);
+      } else ult = null;
+    });
+    return out.map(x => { delete x.cru; return x; });
+  }
+  // 3) blocos do app: "29 de dezembro de 2026" / "Pix enviado" / "Fulano" / "- R$ 1,00"
+  const IGNORA = /^(saldo|total|extrato|lan[cç]amentos|data|descri[cç][aã]o|valor|ag[eê]ncia|conta|per[ií]odo|p[aá]gina|cpf|cnpj|cliente|recentes|futuros|entradas e sa[ií]das)\b/i;
+  let dataAtual = '', buffer = [];
   linhas.forEach(raw => {
-    let l = raw.trim(); if (!l) return;
+    const l = raw.trim(); if (!l) return;
     const n = norm(l);
-    // cabeçalho de dia: "29 de dezembro de 2026" / "Hoje, 29 de dezembro" / "29/12/2026" sozinho
     let mh = n.match(/^(?:hoje,?\s*|ontem,?\s*)?(\d{1,2}) de ([a-z]+)(?: de (\d{4}))?/);
     if (mh && MESES_PT.indexOf(mh[2]) >= 0 && !RE_VAL.test(l)) { dataAtual = iso(mh[1], MESES_PT.indexOf(mh[2]) + 1, mh[3]); buffer = []; return; }
     mh = l.match(/^(\d{2})\/(\d{2})(?:\/(\d{2,4}))?$/);
     if (mh) { dataAtual = iso(mh[1], mh[2], mh[3]); buffer = []; return; }
-    if (/^saldo/i.test(n) || /saldo do dia|saldo anterior|saldo em conta|saldo dispon/i.test(n)) { buffer = []; return; }
+    if (/^saldo|saldo do dia|saldo anterior|saldo em conta|saldo dispon/i.test(n)) { buffer = []; return; }
     const mv = l.match(RE_VAL);
     if (!mv) { if (!IGNORA.test(n) && l.length < 80) { buffer.push(l); if (buffer.length > 2) buffer.shift(); } return; }
-    let resto = l.slice(0, mv.index).trim(), data = dataAtual;
-    const md = resto.match(/^(\d{2})\/(\d{2})(?:\/(\d{2,4}))?\s+/);
-    if (md) { data = iso(md[1], md[2], md[3]); resto = resto.slice(md[0].length); }
-    if (!data) { buffer = []; return; }
-    const txtVal = mv[1].replace(/\s/g, '');
-    let v = numBR(txtVal.replace(/[–−]/g, '-'));
-    if (mv[2] === 'D') v = -Math.abs(v); else if (mv[2] === 'C') v = Math.abs(v);
-    const desc = buffer.concat(resto ? [resto] : []).join(' · ').replace(/\s+/g, ' ').trim();
+    if (!dataAtual) { buffer = []; return; }
+    const resto = l.slice(0, mv.index).trim(), desc = buffer.concat(resto ? [resto] : []).join(' · ');
     buffer = [];
-    if (isNaN(v) || !v || /^saldo/i.test(norm(desc))) return;
-    out.push({ data: data, valor: Math.abs(v), tipo: v < 0 ? 'Despesa' : 'Receita', desc: desc || 'Lançamento', bruto: v });
+    const v = valorDe(mv); if (isNaN(v) || !v || /^saldo/i.test(norm(desc))) return;
+    out.push(item(dataAtual, v, desc));
   });
-  // data no futuro (ex.: extrato de dezembro lido em janeiro com ano padrão) volta um ano
   return out.map(x => x.data > hoje && !mAno ? Object.assign(x, { data: (+x.data.slice(0, 4) - 1) + x.data.slice(4) }) : x);
+}
+/** Tira o "tipo" do banco quando ele não ajuda: "COMPRA DÉBITO FIORINO" → "FIORINO"; "PAGAMENTO DE PIX QR CODE X" → "Pix QR X". */
+function limparDescPdf(d) {
+  return String(d || '').replace(/\s+/g, ' ').trim()
+    .replace(/^compra (?:no )?d[eé]bito(?: autorizada)?\s+/i, '').replace(/^compra (?:no )?cr[eé]dito(?: autorizada)?\s+/i, '')
+    .replace(/^pagamento de pix qr(?: code)?\s+/i, 'Pix QR ').replace(/^pix autom[aá]tico enviado\s+/i, 'Pix enviado ')
+    .replace(/^pagamento de conta\s+/i, '').replace(/^pagamento de boleto\s+/i, 'Boleto ');
 }
 
 function lerCSV(txt) {
@@ -1392,6 +1440,7 @@ function formImportar() {
     ((S.d.contas || []).length ? '<div class="f"><label>De qual conta ou cartão?</label><div class="pills">' + S.d.contas.map(c => '<button data-impconta="' + esc(c.nome) + '">' + esc(c.icone + ' ' + c.nome) + '</button>').join('') + '</div></div>' : '') +
     '<label class="btn" style="display:block;text-align:center;cursor:pointer">📄 Escolher arquivo<input type="file" id="fExtrato" accept=".ofx,.qfx,.csv,.txt,.pdf,text/csv,application/x-ofx,application/pdf" hidden></label><div id="impPrev"></div>');
 }
+function hashCurto(t) { let h = 5381; for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) >>> 0; return h.toString(36); }
 const ehPixImp = x => /\bpix\b|transf|\bted\b/i.test(x.desc);
 function paraMimImp(x) {
   const eu = norm(((S.d && S.d.eu && S.d.eu.nome) || '').split(' ')[0]);
@@ -1418,7 +1467,7 @@ function desenharPrevia() {
   let h = fh + '<div class="dayh" style="margin-top:14px"><span>' + vis.length + ' na lista · ' + vis.filter(x => x.dup).length + ' duplicados' + (vis.some(paraMimImp) ? ' · ' + vis.filter(paraMimImp).length + ' para você' : '') + '</span><span class="num money">' + brl(novos.reduce((a, x) => a + (x.tipo === 'Receita' ? x.valor : -x.valor), 0)) + '</span></div>';
   if (!im.ofx) h += '<div class="sw" style="border-top:0;padding-top:0"><div><b>Valores positivos são gastos</b><small>Ligue para fatura de cartão (ex.: CSV da fatura Nubank)</small></div><button class="tog' + (im.inverter ? ' on' : '') + '" data-impinv="1"></button></div>';
   h += '<div class="card list" style="max-height:50vh;overflow:auto">' + p.map((x, i) => !visivelImp(x) ? '' :
-    '<div class="row" data-impmarca="' + i + '" style="' + (im.marcar[i] ? '' : 'opacity:.45') + '"><button class="chk' + (im.marcar[i] ? ' on' : '') + '" data-impmarca="' + i + '">' + ic('check', 3) + '</button><div class="nm"><div>' + esc(x.desc) + (x.dup ? ' <span class="por" style="background:#fdecec;color:var(--desp)">duplicado</span>' : '') + (paraMimImp(x) ? ' <span class="por">para você</span>' : '') + '</div><small>' + x.data.slice(8) + '/' + x.data.slice(5, 7) + ' · ' + esc(x.cat) + '</small></div>' +
+    '<div class="row" data-impmarca="' + i + '" style="' + (im.marcar[i] ? '' : 'opacity:.45') + '"><button class="chk' + (im.marcar[i] ? ' on' : '') + '" data-impmarca="' + i + '">' + ic('check', 3) + '</button><div class="nm"><div>' + esc(x.desc) + (x.dup ? ' <span class="por" style="background:' + (x.dupNivel === 'talvez' ? '#fef3c7;color:#92400e">parecido' : '#fdecec;color:var(--desp)">já lançado') + '</span>' : '') + (paraMimImp(x) ? ' <span class="por">para você</span>' : '') + '</div><small>' + x.data.slice(8) + '/' + x.data.slice(5, 7) + ' · ' + esc(x.cat) + (x.dupDe ? '<br><span style="color:var(--muted)">igual a: ' + esc(x.dupDe) + '</span>' : '') + '</small></div>' +
     '<div class="v num ' + (x.tipo === 'Receita' ? 'rec' : 'desp') + ' money">' + (x.tipo === 'Receita' ? '+' : '−') + ' ' + brl(x.valor) + '</div></div>').join('') + '</div>';
   h += '<button class="btn" data-impgravar="1"' + (novos.length ? '' : ' disabled') + '>Importar ' + novos.length + ' lançamento' + (novos.length === 1 ? '' : 's') + '</button>';
   $('#impPrev').innerHTML = h;
@@ -1447,6 +1496,9 @@ document.addEventListener('change', e => {
     $('#impPrev').innerHTML = '<div class="empty">Lendo o PDF…</div>';
     f.arrayBuffer().then(linhasDoPdf).then(ls => {
       const im = S.imp; im.ofx = true; im.itens = lerLinhasExtrato(ls, S.d.hoje);
+      // chave estável por linha (data|valor|descrição|nº da ocorrência): reimportar o mesmo PDF não duplica
+      const vistos = {};
+      im.itens.forEach(x => { const k = x.data + '|' + x.valor + '|' + norm(x.desc); vistos[k] = (vistos[k] || 0) + 1; x.fitid = 'pdf' + hashCurto(k + '|' + vistos[k] + '|' + (im.conta || '')); });
       if (!im.itens.length) { $('#impPrev').innerHTML = '<div class="note" style="margin-top:12px">Não encontrei lançamentos nesse PDF. Se for um PDF de imagem (escaneado) não dá para ler; senão me mande um exemplo que eu ajusto a leitura.</div>'; return; }
       previaImportar();
     }).catch(err => { $('#impPrev').innerHTML = '<div class="note" style="margin-top:12px">' + esc(err.message || String(err)) + '</div>'; });
