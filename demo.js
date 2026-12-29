@@ -1185,6 +1185,7 @@ function dadosMes_(chave, email) {
     temAgente: !!cfg_('GEMINI_API_KEY'),
     disparos: (function () { try { return JSON.parse(propsUsuario_().getProperty('ATK_LOG') || '[]'); } catch (e) { return []; } })(),
     chavesErradas: (function () { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('ATK_INVALIDA') || '[]'); } catch (e) { return []; } })(),
+    lembretes: lembretesTela_(),
     disparosUlt: (function () { try { return JSON.parse(propsUsuario_().getProperty('ATK_ULT') || '{}'); } catch (e) { return {}; } })(),
     fixos: base.fixos.map(f => ({
       id: f.id, tipo: f.tipo, desc: f.desc, cat: f.cat, valor: f.valor, dia: f.dia, util: f.util, quem: f.quem, pag: f.pag,
@@ -1438,7 +1439,7 @@ function rotear_(req) {
     apiPinStatus: apiPinStatus, apiPinEntrar: apiPinEntrar, apiPinDefinir: apiPinDefinir, apiPinBloquear: apiPinBloquear,
     apiBioRegistrar: apiBioRegistrar, apiBioEntrar: apiBioEntrar, apiBioRemover: apiBioRemover,
     apiPublicar: apiPublicar, apiSair: apiSair, apiAtalhoChave: apiAtalhoChave, apiAtalhoRemover: apiAtalhoRemover,
-    apiSenhaDefinir: apiSenhaDefinir, apiAcerto: apiAcerto, apiConta: apiConta, apiImportar: apiImportar, apiDiarias: apiDiarias, apiDiariaConfig: apiDiariaConfig, apiMarcarVarios: apiMarcarVarios, apiLerComprovante: apiLerComprovante, apiAgente: apiAgente, apiAgenteChave: apiAgenteChave, apiFrase: apiFrase
+    apiSenhaDefinir: apiSenhaDefinir, apiAcerto: apiAcerto, apiConta: apiConta, apiImportar: apiImportar, apiDiarias: apiDiarias, apiDiariaConfig: apiDiariaConfig, apiMarcarVarios: apiMarcarVarios, apiLerComprovante: apiLerComprovante, apiAgente: apiAgente, apiAgenteChave: apiAgenteChave, apiFrase: apiFrase, apiLembrete: apiLembrete
   };
   const fn = ACOES_[req.acao];
   if (!fn) throw new Error('Ação inválida');
@@ -1728,7 +1729,7 @@ function lerPix_(texto) {
 function lerNotificacao_(texto) {
   const t = String(texto || '').replace(/\s+/g, ' ').trim(), n = norm_(t);
   if (!t) return null;
-  if (/estorno|cancelad|recusad|negad|nao aprovad|pix recebido|recebeu|transferencia recebida|deposito|fatura (fechou|vence|disponivel|paga|quitada)|pagamento (da|de|recebido da) fatura|fatura do cartao foi paga|boleto|debito automatico|agendad|aplicacao|investiment|resgate|limite disponivel|cashback|rendeu|oferta|promoc/.test(n)) return null;
+  if (/estorno|cancelad|recusad|negad|nao aprovad|pix recebido|recebeu|transferencia recebida|deposito|fatura (fechou|vence|disponivel|paga|quitada)|pagamento (da|de|recebido da) fatura|fatura do cartao foi paga|boleto|vence|vencimento|se ainda nao|lembrete|debito automatico|agendad|aplicacao|investiment|resgate|limite disponivel|cashback|rendeu|oferta|promoc/.test(n)) return null;
   if (!/compra|gast|pagamento|pagou|debito|credito|aprovad|transacao/.test(n)) return null;
   const mv = t.match(/R\$\s?(\d{1,3}(?:\.\d{3})*,\d{2}|\d+(?:[.,]\d{2})?)/);
   if (!mv) return null;
@@ -1789,6 +1790,8 @@ function lancarAtalhoValido_(req, email) {
   if (req.texto && !req.valor) {
     const txt = String(req.titulo || '') + ' ' + String(req.texto);
     req._original = [req.titulo, req.texto].filter(Boolean).join(' · ').replace(/\s+/g, ' ');
+    const lemb = registrarLembrete_(txt, req, email);
+    if (lemb) return lemb;
     const pix = lerPix_(txt);
     if (pix) return pix.ignorar ? { ok: true, msg: 'Ignorado (Pix agendado/devolvido)' } : lancarPix_(pix, req, email);
     const lido = lerNotificacao_(txt);
@@ -2806,6 +2809,82 @@ function resumoAtalho_(email) {
     texto: 'Hoje dá para gastar ' + brl_(Math.max(0, g.hoje)) + '. Na semana ' + brl_(Math.max(0, g.semana)) + ' e no mês ' + brl_(Math.max(0, g.mes)) + '.' };
 }
 
+// ---- src/app/Lembretes.js
+/**
+ * Lembretes.js — avisos de vencimento que chegam pela notificação do banco
+ * ("Seu boleto X vence amanhã, no valor de R$ 548,77") viram lembretes no app:
+ * aparecem num popup ao abrir e no quadro Avisos; dá para lançar como conta a pagar ou dispensar.
+ */
+function lerLembrete_(texto) {
+  const t = String(texto || '').replace(/\s+/g, ' ').trim(), n = norm_(t);
+  if (!/\bvence|vencimento|vencer\b/.test(n)) return null;
+  const mv = t.match(/R\$\s?(\d{1,3}(?:\.\d{3})*,\d{2}|\d+(?:[.,]\d{2})?)/);
+  if (!mv) return null;
+  const hoje = new Date(); let vence = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
+  if (/\bamanha\b/.test(n)) vence.setDate(vence.getDate() + 1);
+  else if (/\bhoje\b/.test(n)) { /* hoje */ }
+  else {
+    const md = t.match(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/) || n.match(/\bdia (\d{1,2})\b/);
+    if (md) {
+      const d = +md[1], m = md[2] ? +md[2] - 1 : vence.getMonth(), a = md[3] ? (md[3].length === 2 ? 2000 + +md[3] : +md[3]) : vence.getFullYear();
+      vence = new Date(a, m, d); if (!md[3] && vence < hoje && (hoje - vence) > 60 * 864e5) vence.setFullYear(a + 1);
+    } else { const mn = n.match(/\bem (\d+) dias?\b/); if (mn) vence.setDate(vence.getDate() + +mn[1]); }
+  }
+  let desc = '';
+  const mdsc = t.match(/\b(boleto|fatura|conta|parcela|cobran[cç]a)\s+(?:d[aoe]s?\s+)?(.+?)\s+(?:vence|com vencimento|tem vencimento|est[aá] para vencer)/i);
+  if (mdsc) desc = mdsc[2].replace(/^(seu|sua)\s+/i, '');
+  else { const mt = t.match(/\b(boleto|fatura|conta|parcela)\b/i); desc = mt ? mt[1] : 'Conta'; }
+  desc = nomeLoja_(desc.replace(/[.,;:]+$/, '').slice(0, 60)) || 'Conta';
+  if (/^fatura$/i.test(desc) || /\bfatura\b/i.test(n) && !mdsc) desc = 'Fatura do cartão';
+  return { desc: desc, valor: valorLivre_(mv[1]), vence: vence };
+}
+
+function lembretes_() { try { return JSON.parse(propsUsuario_().getProperty('LEMBRETES') || '[]'); } catch (e) { return []; } }
+function gravarLembretes_(l) { propsUsuario_().setProperty('LEMBRETES', JSON.stringify(l.slice(0, 40))); }
+
+/** Chamado pelo atalho do banco. Devolve a resposta do atalho ou null se não for lembrete. */
+function registrarLembrete_(txt, req, email) {
+  const lb = lerLembrete_(txt);
+  if (!lb || !lb.valor) return null;
+  const vence = isoDe_(lb.vence), l = lembretes_();
+  const ja = l.find(x => x.valor === lb.valor && x.vence === vence);
+  if (ja) return { ok: true, msg: '🔔 Lembrete já registrado: ' + ja.desc + ' ' + brl_(lb.valor) };
+  // já existe conta pendente com esse valor perto da data? então só aponta para ela
+  const base = lerBase_();
+  const conta = base.lanc.find(x => x.tipo === TIPO.desp && x.status === 'pendente' && Math.abs(x.valor - lb.valor) < 0.01 && Math.abs(x.data - lb.vence) <= 7 * 864e5);
+  l.unshift({ id: 'B' + Date.now().toString(36), desc: lb.desc, valor: lb.valor, vence: vence, app: String(req.app || '').slice(0, 30),
+    texto: String(txt).slice(0, 240), em: Utilities.formatDate(new Date(), tz_(), 'dd/MM HH:mm'), status: 'novo', conta: conta ? conta.id : '' });
+  gravarLembretes_(l);
+  // o ✅ no fim faz o atalho do banco mostrar a notificação no iPhone (ele só avisa quando há ✅)
+  return { ok: true, msg: '🔔 Lembrete: ' + lb.desc + ' ' + brl_(lb.valor) + ' vence ' + Utilities.formatDate(lb.vence, tz_(), 'dd/MM') + ' · salvo no app ✅' };
+}
+
+/** Para a tela: lembretes ainda relevantes (não dispensados, vencimento até 3 dias atrás). */
+function lembretesTela_() {
+  const lim = isoDe_(new Date(Date.now() - 3 * 864e5));
+  return lembretes_().filter(x => x.status !== 'dispensado' && x.status !== 'lancado' && x.vence >= lim);
+}
+
+/** acao: visto (marca os novos) | lancar (cria conta a pagar) | dispensar */
+function apiLembrete(acao, id, chave) {
+  const email = exigirApp_();
+  const l = lembretes_();
+  if (acao === 'visto') l.forEach(x => { if (x.status === 'novo') x.status = 'visto'; });
+  else {
+    const x = l.find(y => y.id === id);
+    if (!x) throw new Error('Lembrete não encontrado.');
+    if (acao === 'dispensar') x.status = 'dispensado';
+    else if (acao === 'lancar') {
+      const base = lerBase_(), eu = pessoaDe_(base, email);
+      x.conta = salvarLanc_({ tipo: TIPO.desp, desc: x.desc, cat: categoriaPara_(x.desc, TIPO.desp), valor: x.valor, data: paraData_(x.vence),
+        quem: eu ? eu.nome : CASA, pag: x.app ? 'Boleto ' + x.app : 'Boleto', status: 'pendente', obs: 'Veio do lembrete do ' + (x.app || 'banco') + ': “' + x.texto + '”' }, email, 'lembrete');
+      x.status = 'lancado';
+    }
+  }
+  gravarLembretes_(l);
+  return dadosMes_(chaveValida_(chave, prefs_()), email);
+}
+
 /* demo-seed.js — dados fictícios do modo demonstração (casal Ana e Pedro), relativos ao mês atual. */
 function semearDemo_() {
   const sp = PropertiesService.getScriptProperties();
@@ -2881,6 +2960,9 @@ function semearDemo_() {
   const token = 'demo-' + Utilities.getUuid();
   sp.setProperty('SES_' + hashHex_(token).slice(0, 32), JSON.stringify({ e: DEMO_EMAIL_, x: Date.now() + 864e5 }));
   sp.setProperty('U:' + DEMO_EMAIL_ + ':PREFS', JSON.stringify({ passado: true, quem: '', quemPadrao: 'Ana' }));
+  // um lembrete de boleto, como o que chega pela notificação do banco
+  const amanha = new Date(); amanha.setDate(amanha.getDate() + 1);
+  sp.setProperty('U:' + DEMO_EMAIL_ + ':LEMBRETES', JSON.stringify([{ id: 'Bdemo', desc: 'Financiamento Habitacional', valor: 548.77, vence: isoDe_(amanha), app: 'Banco', texto: 'Seu boleto vence amanhã, no valor de R$548,77.', em: '', status: 'novo', conta: '' }]));
   return token;
 }
 

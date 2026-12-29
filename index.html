@@ -357,7 +357,7 @@ nav .fab svg{width:28px;height:28px}
 <div class="sync" id="sync">Salvando…</div>
 
 <script src="config.js"></script>
-<script>window.VERSAO_WEB = 'bc763b6 · 29/12 18:13';</script>
+<script>window.VERSAO_WEB = 'cc980d5 · 29/12 18:21';</script>
 <script src="api.js"></script>
 <script>
 /* ======================================================================= ícones */
@@ -443,6 +443,34 @@ function aplicar(d) {
   S.d = d; S.chave = d.chave;
   if (!window.MODO_DEMO) try { const j = JSON.stringify(d); localStorage.setItem('oc_cache_' + d.chave, j); if (d.chave === d.mesAtual) localStorage.setItem('oc_cache_atual', j); } catch (e) { }
   render();
+  setTimeout(checarLembretes, 500);
+}
+
+/* ---- lembretes do banco ("boleto vence amanhã"): popup ao abrir + quadro Avisos */
+function quandoVence(iso) {
+  const n = diasAte(iso), dm = iso.slice(8) + '/' + iso.slice(5, 7);
+  return n < 0 ? 'venceu ' + dm : n === 0 ? 'vence hoje (' + dm + ')' : n === 1 ? 'vence amanhã (' + dm + ')' : 'vence ' + dm + ' (em ' + n + ' dias)';
+}
+function lembretesHtml() {
+  const ls = (S.d && S.d.lembretes) || [];
+  if (!ls.length) return '<h3>🔔 Lembretes<button data-close="1">×</button></h3><div class="empty">Nenhum lembrete pendente.</div>';
+  return '<h3>🔔 Lembretes do banco<button data-close="1">×</button></h3>' + ls.map(x => {
+    const conta = x.conta && S.d.lancamentos.find(l => l.id === x.conta);
+    return '<div class="card pad" style="margin-bottom:12px;border-left:3px solid ' + (diasAte(x.vence) <= 1 ? 'var(--desp)' : 'var(--warn)') + '">' +
+      '<div style="display:flex;justify-content:space-between;gap:10px;align-items:baseline"><b style="font-size:16px">' + esc(x.desc) + '</b><b class="num money" style="color:var(--desp)">' + brl(x.valor) + '</b></div>' +
+      '<small style="color:var(--muted)">' + quandoVence(x.vence) + (x.app ? ' · aviso do ' + esc(x.app) : '') + '</small>' +
+      (conta ? '<div class="note" style="margin:10px 0 0;font-size:13px">Já está no app como conta a pagar: <b>' + esc(conta.desc) + '</b>.</div>' : '') +
+      '<div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">' +
+      (conta ? '<button class="chip on" data-edit="' + esc(conta.id) + '">Abrir a conta</button>' : '<button class="chip on" data-lemb="lancar" data-id="' + esc(x.id) + '">Lançar como conta a pagar</button>') +
+      '<button class="chip" data-lemb="dispensar" data-id="' + esc(x.id) + '">Dispensar</button></div></div>';
+  }).join('') + '<div class="note">Os lembretes chegam pela automação do banco (Mais › Lançamento automático). Também aparecem no quadro Avisos do Início.</div>';
+}
+function checarLembretes() {
+  const d = S.d; if (!d || !d.lembretes || S.lembPop || (window.LOCK && LOCK.aberta) || $('#sheet').classList.contains('on')) return;
+  if (!d.lembretes.some(x => x.status === 'novo')) return;
+  S.lembPop = true;
+  abrir(lembretesHtml());
+  call('apiLembrete', 'visto', '', S.chave).then(r => { S.d.lembretes = r.lembretes; }).catch(() => { });
 }
 
 /** Mostra na hora o que estava em cache (se houver) e busca a versão atual na planilha. */
@@ -557,7 +585,8 @@ function vInicio() {
   h += '<section class="sec"><form class="rapido" id="fRapido"><input id="frase" placeholder="Lançar: 35 padaria no nubank" autocomplete="off" enterkeyhint="send"><button type="submit" aria-label="Lançar">' + ic('plus', 2.5) + '</button></form>' +
     '<small class="dica">Use o 🎤 do teclado para falar. Ex.: “uber 23 ontem”, “recebi 500 do freela”.</small></section>';
   // avisos
-  const avs = (atual && d.alertas) || [];
+  const avs = ((atual && d.lembretes) || []).map(x => ({ nivel: diasAte(x.vence) <= 1 ? 'alto' : 'medio', icone: '🔔', lemb: 1, texto: x.desc + ' ' + brl(x.valor) + ' ' + quandoVence(x.vence) }))
+    .concat((atual && d.alertas) || []);
   if (avs.length) {
     const cor = { alto: 'var(--desp)', medio: 'var(--warn)', info: 'var(--g1)' };
     const pagaveis = avs.filter(a => a.id && a.nivel !== 'info');
@@ -571,7 +600,7 @@ function vInicio() {
     }
     h += lista.map(a => {
       const pode = sel && a.id && a.nivel !== 'info', on = pode && sel[a.id];
-      const attr = pode ? 'data-selav="' + esc(a.id) + '"' : sel ? '' : (a.id ? 'data-edit="' + esc(a.id) + '"' : 'data-cat="' + esc(a.cat || '') + '"');
+      const attr = pode ? 'data-selav="' + esc(a.id) + '"' : sel ? '' : a.lemb ? 'data-lemb="ver"' : (a.id ? 'data-edit="' + esc(a.id) + '"' : 'data-cat="' + esc(a.cat || '') + '"');
       return '<div class="row" ' + attr + ' style="border-left:3px solid ' + cor[a.nivel] + (sel && !pode ? ';opacity:.45' : '') + '"><span style="font-size:18px">' + a.icone + '</span><div class="nm"><div style="font-weight:600;white-space:normal">' + esc(a.texto) + '</div></div>' +
         (pode ? '<span class="chk' + (on ? ' on' : '') + '" style="pointer-events:none">' + ic('check', 3) + '</span>' : '') + '</div>';
     }).join('');
@@ -1571,7 +1600,7 @@ function marcar(id) {
 
 /* ======================================================================= eventos */
 document.addEventListener('click', e => {
-  const t = e.target.closest('button,[data-edit],[data-fixo],[data-cat],[data-cxedit],[data-pes],[data-catedit],[data-reload],[data-go],a[data-novo],a[data-novofixo],a[data-movcx],[data-pinset],[data-pinoff],[data-pinlock],[data-publicar],[data-recarregar],[data-bioon],[data-biooff],[data-sair],[data-atualizarweb],[data-atalho],[data-senha],[data-share],[data-compart],[data-tema],[data-acerto],[data-acertoedit],[data-salvaracerto],[data-delacerto],[data-div],[data-dia],[data-novovenc],[data-novolanc],a[data-pref],a[data-per],[data-contaver],[data-conta],[data-tipoconta],[data-salvarconta],[data-delconta],a[data-lancfat],[data-pagconta],[data-abrir],[data-importar],[data-impconta],[data-impfiltro],[data-impmes],[data-impinv],[data-impmarca],[data-impgravar],[data-dstep],[data-diacfg],[data-diaativar],[data-selmodo],[data-selav],[data-seltodas],[data-selpagar],[data-colarcomp],[data-agex],[data-agenv],[data-agmic],[data-aglimpar],[data-agchave],[data-compusar],[data-gastar],[data-siri],[data-widget],[data-atab],[data-afiltro],[data-pixcasa]');
+  const t = e.target.closest('button,[data-edit],[data-fixo],[data-cat],[data-cxedit],[data-pes],[data-catedit],[data-reload],[data-go],a[data-novo],a[data-novofixo],a[data-movcx],[data-pinset],[data-pinoff],[data-pinlock],[data-publicar],[data-recarregar],[data-bioon],[data-biooff],[data-sair],[data-atualizarweb],[data-atalho],[data-senha],[data-share],[data-compart],[data-tema],[data-acerto],[data-acertoedit],[data-salvaracerto],[data-delacerto],[data-div],[data-dia],[data-novovenc],[data-novolanc],a[data-pref],a[data-per],[data-contaver],[data-conta],[data-tipoconta],[data-salvarconta],[data-delconta],a[data-lancfat],[data-pagconta],[data-abrir],[data-importar],[data-impconta],[data-impfiltro],[data-impmes],[data-impinv],[data-impmarca],[data-impgravar],[data-dstep],[data-diacfg],[data-diaativar],[data-selmodo],[data-selav],[data-seltodas],[data-selpagar],[data-colarcomp],[data-agex],[data-agenv],[data-agmic],[data-aglimpar],[data-agchave],[data-compusar],[data-gastar],[data-lemb],[data-siri],[data-widget],[data-atab],[data-afiltro],[data-pixcasa]');
   if (!t) return;
   const ds = t.dataset;
   if (ds.pay) { e.stopPropagation(); return marcar(ds.pay); }
@@ -1660,6 +1689,8 @@ document.addEventListener('click', e => {
   }
   if (ds.dia) { S.diaSel = ds.dia; return render(); }
   if (ds.gastar) return formGastar();
+  if (ds.lemb === 'ver') return abrir(lembretesHtml());
+  if (ds.lemb) return call('apiLembrete', ds.lemb, ds.id, S.chave).then(d => { aplicar(d); toast(ds.lemb === 'lancar' ? 'Lançado como conta a pagar ✓' : 'Lembrete dispensado'); if ((d.lembretes || []).length) abrir(lembretesHtml()); else fechar(); });
   if (ds.pixcasa) return call('apiPrefs', { pixCasa: ds.pixcasa }, S.chave).then(d => { aplicar(d); toast(ds.pixcasa === 'despesa' ? 'Pix para a casa agora vira despesa' : 'Pix para a casa será ignorado'); });
   if (ds.atab !== undefined) { S.atab = ds.atab; return abrir(atalhoHtml(S.chaveAtalho || '')); }
   if (ds.afiltro !== undefined) { S.afiltro = ds.afiltro; return abrir(atalhoHtml(S.chaveAtalho || '')); }
