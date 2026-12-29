@@ -357,7 +357,7 @@ nav .fab svg{width:28px;height:28px}
 <div class="sync" id="sync">Salvando…</div>
 
 <script src="config.js"></script>
-<script>window.VERSAO_WEB = '015764b · 28/12 18:45';</script>
+<script>window.VERSAO_WEB = '0f683a3 · 29/12 11:35';</script>
 <script src="api.js"></script>
 <script>
 /* ======================================================================= ícones */
@@ -880,8 +880,8 @@ function vMais() {
     '<p style="color:var(--muted);font-size:12px;margin:12px 0 0">Vale para você em todos os aparelhos.</p></div></section>';
   h += '<section class="sec menu"><h2>Apple Pay, Siri e widget</h2><div class="card list">' +
     (d.temAtalho
-      ? '<div class="row" data-atalho="ver"><span style="font-size:20px"></span><div class="nm"><div>Lançamento automático ligado</div><small>Cada pagamento por aproximação vira despesa paga</small></div>' + ic('chev').replace('<svg', '<svg style="width:18px;height:18px;color:var(--muted)"') + '</div>'
-      : '<div class="row" data-atalho="novo"><span style="font-size:20px"></span><div class="nm"><div>Lançar compras do Apple Pay sozinho</div><small>Usa a automação "Transação" do app Atalhos (iOS 17+)</small></div>' + ic('chev').replace('<svg', '<svg style="width:18px;height:18px;color:var(--muted)"') + '</div>') +
+      ? '<div class="row" data-atalho="ver"><span style="font-size:20px">⚡</span><div class="nm"><div>Lançamento automático</div><small>' + autoResumo() + '</small></div>' + ic('chev').replace('<svg', '<svg style="width:18px;height:18px;color:var(--muted)"') + '</div>'
+      : '<div class="row" data-atalho="novo"><span style="font-size:20px">⚡</span><div class="nm"><div>Lançamento automático</div><small>Apple Pay, compras e Pix pelo banco</small></div>' + ic('chev').replace('<svg', '<svg style="width:18px;height:18px;color:var(--muted)"') + '</div>') +
     '<div class="row" data-siri="ver"><span style="font-size:20px">🎙️</span><div class="nm"><div>Lançar falando com a Siri</div><small>' + ((d.extras || {}).siri ? 'Ligado · “E aí Siri, lançar gasto”' : '“E aí Siri, lançar gasto” → “35 padaria”') + '</small></div>' + ic('chev').replace('<svg', '<svg style="width:18px;height:18px;color:var(--muted)"') + '</div>' +
     '<div class="row" data-widget="ver"><span style="font-size:20px">📱</span><div class="nm"><div>Widget na tela inicial</div><small>' + ((d.extras || {}).widget ? 'Ligado' : 'Pode gastar hoje, semana e mês') + '</small></div>' + ic('chev').replace('<svg', '<svg style="width:18px;height:18px;color:var(--muted)"') + '</div>' +
     '</div></section>';
@@ -1107,40 +1107,70 @@ function recarregarApp(url) {
 }
 
 /** Passo a passo da automação "Transação" do Atalhos (iPhone) com a chave gerada. */
+function autoResumo() {
+  const u = (S.d && S.d.disparosUlt) || {}, ds = (S.d && S.d.disparos) || [];
+  const tem = t => u[t] || ds.some(x => (x.tipo || 'applepay') === t);
+  return 'Apple Pay ' + (tem('applepay') ? '✓' : '—') + ' · Banco/Pix ' + (tem('banco') ? '✓' : 'não montado') + ' · ver situação';
+}
+const TIPO_DISP = { applepay: [' Apple Pay', 'aproximação'], banco: ['🏦 Banco', 'compras e Pix pela notificação'], siri: ['🎙️ Siri', 'falando'] };
+function nivelDisp(r) { return /^✅|^💰/.test(r) ? 'ok' : /^⚠️/.test(r) ? 'erro' : 'ign'; }
 function atalhoHtml(chave) {
-  let url = window.API_URL || ''; try { url = localStorage.getItem('oc_api') || url; } catch (e) { }
-  const campo = (rot, val, copia) => '<div class="f"><label>' + rot + '</label><div style="display:flex;gap:8px"><input readonly value="' + esc(val) + '" style="font-size:13px">' +
-    (copia ? '<button class="chip" data-copiar="' + esc(val) + '">Copiar</button>' : '') + '</div></div>';
-  let h = '<h3>Apple Pay → Orçamento<button data-close="1">×</button></h3>';
-  const ds = (S.d && S.d.disparos) || [];
-  h += '<div class="f"><label>Últimos disparos recebidos</label>' + (ds.length
-    ? '<div class="card list">' + ds.map(x => '<div class="row" style="cursor:default"><div class="nm"><div style="font-size:14px">' + esc(x.r) + '</div><small>' + esc(x.em + (x.loja ? ' · ' + x.loja : '') + (x.valor ? ' · ' + x.valor : '')) + '</small></div></div>').join('') + '</div>'
-    : '<div class="note" style="margin:0">Nenhum disparo chegou ainda. Quando a automação rodar (mesmo com erro), aparece aqui com hora e resultado.</div>') + '</div>';
-  h += '<div class="note">Cada vez que você pagar <b>aproximando o iPhone ou o relógio</b> com um cartão da Carteira, o iPhone manda valor, loja e cartão para o app, que lança como <b>despesa paga</b> (categoria pela loja). Monte uma vez no app <b>Atalhos</b>:</div>';
-  if (chave) h += campo('1. Endereço (URL)', url, true) + campo('2. Sua chave do atalho (aparece só agora)', chave, true);
-  else h += '<div class="note">A chave já foi gerada e só aparece uma vez. Se precisar montar o atalho de novo, gere outra (a antiga para de funcionar).</div>';
-  const prompt = 'Crie uma automação que rode imediatamente, sem pedir confirmação, sempre que eu pagar por aproximação com qualquer cartão da Carteira (gatilho Transação). ' +
-    'Quando ela rodar, use a ação "Obter Conteúdo do URL" com URL ' + url + ', método POST e corpo JSON com 5 campos de texto: ' +
-    '"acao" = atalho; "chave" = ' + (chave || 'COLE_SUA_CHAVE_AQUI') + '; "valor" = o valor da transação; "loja" = o nome do comerciante da transação; "cartao" = o nome do cartão usado. ' +
-    'Depois, mostre uma notificação com o conteúdo retornado pelo URL. Nome do atalho: Apple Pay → Orçamento';
-  h += '<div class="f"><label>' + (chave ? '3' : '1') + '. Texto para o Atalhos (iOS 27)</label><textarea readonly style="width:100%;min-height:120px;border:1px solid var(--line);background:var(--bg);border-radius:12px;padding:10px;font:inherit;font-size:12px;color:inherit">' + esc(prompt) + '</textarea>' +
-    '<button class="chip on" style="margin-top:8px" data-copiar="' + esc(prompt) + '">Copiar texto</button>' + (chave ? '' : ' <small style="color:var(--muted)">troque COLE_SUA_CHAVE_AQUI pela chave (ou gere uma nova abaixo)</small>') + '</div>';
-  const prompt2 = 'Crie uma automação que rode imediatamente, sem pedir confirmação, sempre que eu receber uma notificação dos apps dos meus bancos (Itaú e BTG Pactual) (gatilho Notificação). ' +
-    'Quando ela rodar, use a ação "Obter Conteúdo do URL" com URL ' + url + ', método POST e corpo JSON com 5 campos de texto: ' +
-    '"acao" = atalho; "chave" = ' + (chave || 'COLE_SUA_CHAVE_AQUI') + '; "app" = o nome do app da notificação; "titulo" = o título da notificação; "texto" = o texto (corpo) da notificação. ' +
-    'Depois, se o conteúdo retornado pelo URL contiver ✅, mostre uma notificação com esse conteúdo. Nome do atalho: Banco → Orçamento';
-  h += '<div class="f"><label>' + (chave ? '4' : '2') + '. Para pegar QUALQUER compra (Uber, iFood, online, cartão físico): notificação do banco</label><textarea readonly style="width:100%;min-height:120px;border:1px solid var(--line);background:var(--bg);border-radius:12px;padding:10px;font:inherit;font-size:12px;color:inherit">' + esc(prompt2) + '</textarea>' +
-    '<button class="chip on" style="margin-top:8px" data-copiar="' + esc(prompt2) + '">Copiar texto</button>' +
-    '<div class="note" style="margin-top:8px">Precisa das notificações de compra ligadas no app do banco. Pode usar os dois atalhos juntos: a mesma compra (mesmo valor em 15 min) não é lançada duas vezes. <b>Pix</b> também entra: enviado vira despesa ("Pix para Fulano") e recebido vira receita ("Pix de Fulano"); Pix entre vocês ou entre as suas contas é ignorado. Fatura e propaganda são ignoradas.</div></div>';
-  h += '<ol style="padding-left:20px;margin:0 0 14px;line-height:1.55;font-size:14px">' +
-    '<li>Abra <b>Atalhos</b> › <b>+</b> (novo atalho) e cole o texto em <b>Descrever um Atalho</b>.</li>' +
-    '<li>Confira: no topo o gatilho <b>"Quando um cartão ou passe da Carteira for tocado"</b> com seus cartões marcados; embaixo <b>Obter conteúdo do URL</b> (POST, JSON) com os campos <code>acao</code>, <code>chave</code>, <code>valor</code>, <code>loja</code>, <code>cartao</code>.</li>' +
-    '<li><b>valor</b>, <b>loja</b> e <b>cartao</b> precisam ser variáveis da transação (Entrada do Atalho), não texto.</li>' +
-    '<li>Ligue a chave no topo do atalho e confira em <b>Atalhos › Automações</b> que ela está ativa e em <b>Executar Imediatamente</b>.</li>' +
-    '<li>Teste: troque por um instante valor por <code>1</code> e loja por <code>Teste</code> e toque ▶︎ — deve aparecer "✅ Teste R$ 1,00 lançado". Rodando com ▶︎ sem trocar, dá "Valor não recebido" (normal: não houve compra).</li></ol>';
-  h += '<div class="note">Só dispara em pagamento por <b>aproximação pela Carteira</b> (iPhone ou Apple Watch). Cartão físico, compra online, app ou Pix não disparam; esses você lança pelo <b>+</b>. Alguns cartões/bancos podem não acionar o gatilho.</div>';
-  h += '<button class="btn" data-atalho="novo">' + (chave ? 'Gerar outra chave' : 'Gerar nova chave') + '</button>';
-  if (!chave) h += '<button class="btn ghost" data-atalho="off" style="margin-top:10px">Desligar lançamento automático</button>';
+  const url = urlApi(), ch = chave || 'COLE_SUA_CHAVE_AQUI', ab = S.atab || 'status';
+  let h = '<h3>Lançamento automático<button data-close="1">×</button></h3>';
+  h += '<div class="seg" style="margin-bottom:14px">' + [['status', 'Situação'], ['applepay', ' Apple Pay'], ['banco', '🏦 Banco/Pix']].map(x =>
+    '<button class="' + (ab === x[0] ? 'on' : '') + '" data-atab="' + x[0] + '">' + x[1] + '</button>').join('') + '</div>';
+  const ds = (S.d && S.d.disparos) || [], ult = (S.d && S.d.disparosUlt) || {};
+  const ultDe = t => ult[t] || (ds.find(x => (x.tipo || 'applepay') === t) || null);
+  if (ab === 'status') {
+    h += '<div class="note">Toda vez que uma automação do iPhone chama o app, fica registrado aqui, <b>mesmo quando dá erro ou é ignorado</b>. Se um pagamento ou Pix não aparece aqui, a automação nem rodou no iPhone.</div>';
+    h += '<div class="card list">' + ['applepay', 'banco'].map(t => {
+      const u = ultDe(t), nv = u ? nivelDisp(u.r) : '';
+      return '<div class="row" data-atab="' + (u ? 'status' : t) + '"' + (u ? ' style="cursor:default"' : '') + '><div class="nm"><div><b>' + TIPO_DISP[t][0] + '</b> <small style="color:var(--muted)">' + TIPO_DISP[t][1] + '</small></div>' +
+        '<small>' + (u ? 'último: ' + esc(u.em) + ' · <span style="color:' + (nv === 'ok' ? 'var(--rec)' : nv === 'erro' ? 'var(--desp)' : 'var(--muted)') + '">' + esc(u.r) + '</span>' : '<span style="color:var(--warn)">nunca chamou o app — toque para montar</span>') + '</small></div></div>';
+    }).join('') + '</div>';
+    const f = S.afiltro || '';
+    const lista = ds.filter(x => !f || (x.tipo || 'applepay') === f);
+    h += '<div class="f" style="margin-top:16px"><label>Histórico (últimos ' + ds.length + ')</label><div class="pills" style="margin-bottom:8px">' + [['', 'Todos'], ['applepay', 'Apple Pay'], ['banco', 'Banco/Pix'], ['siri', 'Siri']].map(x =>
+      '<button class="' + (f === x[0] ? 'on' : '') + '" data-afiltro="' + x[0] + '">' + x[1] + '</button>').join('') + '</div>' +
+      (lista.length ? '<div class="card list">' + lista.map(x => {
+        const nv = nivelDisp(x.r), t = TIPO_DISP[x.tipo || 'applepay'];
+        return '<div class="row" style="cursor:default;' + (nv === 'ign' ? 'opacity:.6' : '') + '"><div class="nm"><div style="font-size:14px;white-space:normal;color:' + (nv === 'erro' ? 'var(--desp)' : 'inherit') + '">' + (nv === 'ign' ? '⏭️ ' : '') + esc(x.r) + '</div>' +
+          '<small style="white-space:normal">' + esc(x.em) + ' · ' + t[0].trim() + (x.app ? ' (' + esc(x.app) + ')' : '') + (x.loja ? ' · ' + esc(x.loja) : '') + (x.valor ? ' · ' + esc(x.valor) : '') + '</small></div></div>';
+      }).join('') + '</div>' : '<div class="note" style="margin:0">Nada por aqui ainda.</div>') + '</div>';
+    h += '<div class="note"><b>Legenda:</b> ✅ lançado · ⏭️ ignorado de propósito (Pix entre suas contas ou entre vocês, propaganda, fatura, compra repetida) · ⚠️ erro (veja a mensagem).<br>Cada Pix ou compra lançada aparece em <b>Transações › Dia a dia</b>.</div>';
+  }
+  const chaveHtml = chave
+    ? '<div class="f"><label>Sua chave (aparece só agora — copie)</label><div style="display:flex;gap:8px"><input readonly value="' + esc(chave) + '" style="font-size:13px"><button class="chip" data-copiar="' + esc(chave) + '">Copiar</button></div></div>'
+    : '<div class="note"><b>Chave:</b> é a mesma para Apple Pay e banco. Se você já montou o Apple Pay, abra esse atalho no app Atalhos e copie o campo <b>chave</b> (começa com <code>ap_</code>). Gerar outra faz a antiga parar — aí atualize os dois atalhos.</div>';
+  if (ab === 'applepay') {
+    const prompt = 'Crie uma automação que rode imediatamente, sem pedir confirmação, sempre que eu pagar por aproximação com qualquer cartão da Carteira (gatilho Transação). ' +
+      'Quando ela rodar, use a ação "Obter Conteúdo do URL" com URL ' + url + ', método POST e corpo JSON com 5 campos de texto: ' +
+      '"acao" = atalho; "chave" = ' + ch + '; "valor" = o valor da transação; "loja" = o nome do comerciante da transação; "cartao" = o nome do cartão usado. ' +
+      'Depois, mostre uma notificação com o conteúdo retornado pelo URL. Nome do atalho: Apple Pay → Orçamento';
+    h += '<div class="note">Lança sozinho cada pagamento por <b>aproximação</b> com iPhone ou Apple Watch. Não pega cartão físico, compra online, app nem Pix — para esses, use a aba <b>Banco/Pix</b>.</div>' + chaveHtml +
+      caixaTexto('Texto para o Atalhos', prompt) +
+      '<ol style="padding-left:20px;margin:0 0 14px;line-height:1.55;font-size:14px"><li>Atalhos › <b>Automação</b> › <b>+</b> › cole o texto em <b>Descrever</b>' + (chave ? '' : ' (troque COLE_SUA_CHAVE_AQUI)') + '.</li>' +
+      '<li>Confira o gatilho <b>Transação</b> com seus cartões marcados, <b>Executar imediatamente</b> ligado.</li>' +
+      '<li>Na ação de URL: POST, JSON; <b>valor</b>, <b>loja</b> e <b>cartao</b> são variáveis da transação (azuis), não texto.</li>' +
+      '<li>Pague algo por aproximação e veja em <b>Situação</b>.</li></ol>';
+  }
+  if (ab === 'banco') {
+    const prompt2 = 'Crie uma automação que rode imediatamente, sem pedir confirmação, sempre que eu receber uma notificação dos apps dos meus bancos (Itaú e BTG Pactual) (gatilho Notificação). ' +
+      'Quando ela rodar, use a ação "Obter Conteúdo do URL" com URL ' + url + ', método POST e corpo JSON com 5 campos de texto: ' +
+      '"acao" = atalho; "chave" = ' + ch + '; "app" = o nome do app da notificação; "titulo" = o título da notificação; "texto" = o texto (corpo) da notificação. ' +
+      'Depois, se o conteúdo retornado pelo URL contiver ✅, mostre uma notificação com esse conteúdo. Nome do atalho: Banco → Orçamento';
+    h += '<div class="note">Lê as <b>notificações do app do banco</b>: compra no cartão (Uber, iFood, online, físico) vira despesa; <b>Pix enviado</b> vira despesa “Pix para Fulano”; <b>Pix recebido</b> vira receita “Pix de Fulano”. Pix para você mesmo (outra conta sua) ou entre vocês da casa é ignorado — não é gasto.</div>' + chaveHtml +
+      caixaTexto('Texto para o Atalhos', prompt2) +
+      '<ol style="padding-left:20px;margin:0 0 14px;line-height:1.55;font-size:14px"><li>No app de cada banco, ligue as notificações de <b>compras</b> e <b>Pix</b>.</li>' +
+      '<li>Atalhos › <b>Automação</b> › <b>+</b> › cole o texto em <b>Descrever</b>' + (chave ? '' : ' (troque COLE_SUA_CHAVE_AQUI)') + '. Troque os nomes dos bancos se usar outros (Nubank, Inter…).</li>' +
+      '<li>Confira o gatilho <b>Notificação</b> com os apps dos bancos marcados e <b>Executar imediatamente</b> ligado.</li>' +
+      '<li>Na ação de URL: POST, JSON; <b>app</b>, <b>titulo</b> e <b>texto</b> são variáveis da notificação (azuis), não texto digitado.</li>' +
+      '<li>Teste com um Pix de R$ 1 para outra pessoa e veja em <b>Situação</b>: deve aparecer <b>🏦 Banco</b> com “✅ Pix para … lançado”.</li></ol>';
+  }
+  if (ab !== 'status') {
+    h += '<button class="btn" data-atalho="novo">' + (chave ? 'Gerar outra chave' : 'Gerar nova chave') + '</button>';
+    if (!chave) h += '<button class="btn ghost" data-atalho="off" style="margin-top:10px">Desligar lançamento automático</button>';
+  }
   return h;
 }
 
@@ -1436,7 +1466,7 @@ function marcar(id) {
 
 /* ======================================================================= eventos */
 document.addEventListener('click', e => {
-  const t = e.target.closest('button,[data-edit],[data-fixo],[data-cat],[data-cxedit],[data-pes],[data-catedit],[data-reload],[data-go],a[data-novo],a[data-novofixo],a[data-movcx],[data-pinset],[data-pinoff],[data-pinlock],[data-publicar],[data-recarregar],[data-bioon],[data-biooff],[data-sair],[data-atualizarweb],[data-atalho],[data-senha],[data-share],[data-compart],[data-tema],[data-acerto],[data-acertoedit],[data-salvaracerto],[data-delacerto],[data-div],[data-dia],[data-novovenc],[data-novolanc],a[data-pref],a[data-per],[data-contaver],[data-conta],[data-tipoconta],[data-salvarconta],[data-delconta],a[data-lancfat],[data-pagconta],[data-abrir],[data-importar],[data-impconta],[data-impinv],[data-impmarca],[data-impgravar],[data-dstep],[data-diacfg],[data-diaativar],[data-selmodo],[data-selav],[data-seltodas],[data-selpagar],[data-colarcomp],[data-agex],[data-agenv],[data-agmic],[data-aglimpar],[data-agchave],[data-compusar],[data-gastar],[data-siri],[data-widget]');
+  const t = e.target.closest('button,[data-edit],[data-fixo],[data-cat],[data-cxedit],[data-pes],[data-catedit],[data-reload],[data-go],a[data-novo],a[data-novofixo],a[data-movcx],[data-pinset],[data-pinoff],[data-pinlock],[data-publicar],[data-recarregar],[data-bioon],[data-biooff],[data-sair],[data-atualizarweb],[data-atalho],[data-senha],[data-share],[data-compart],[data-tema],[data-acerto],[data-acertoedit],[data-salvaracerto],[data-delacerto],[data-div],[data-dia],[data-novovenc],[data-novolanc],a[data-pref],a[data-per],[data-contaver],[data-conta],[data-tipoconta],[data-salvarconta],[data-delconta],a[data-lancfat],[data-pagconta],[data-abrir],[data-importar],[data-impconta],[data-impinv],[data-impmarca],[data-impgravar],[data-dstep],[data-diacfg],[data-diaativar],[data-selmodo],[data-selav],[data-seltodas],[data-selpagar],[data-colarcomp],[data-agex],[data-agenv],[data-agmic],[data-aglimpar],[data-agchave],[data-compusar],[data-gastar],[data-siri],[data-widget],[data-atab],[data-afiltro]');
   if (!t) return;
   const ds = t.dataset;
   if (ds.pay) { e.stopPropagation(); return marcar(ds.pay); }
@@ -1525,6 +1555,8 @@ document.addEventListener('click', e => {
   }
   if (ds.dia) { S.diaSel = ds.dia; return render(); }
   if (ds.gastar) return formGastar();
+  if (ds.atab !== undefined) { S.atab = ds.atab; return abrir(atalhoHtml(S.chaveAtalho || '')); }
+  if (ds.afiltro !== undefined) { S.afiltro = ds.afiltro; return abrir(atalhoHtml(S.chaveAtalho || '')); }
   if (ds.siri === 'ver') return abrir(siriHtml(''));
   if (ds.siri === 'novo') return call('apiAtalhoChave', 'siri').then(r => { abrir(siriHtml(r.chave)); carregar(S.chave); });
   if (ds.widget === 'ver') return abrir(widgetHtml(''));
@@ -1573,10 +1605,11 @@ document.addEventListener('click', e => {
     return call('apiSenhaDefinir', a).then(() => { fechar(); toast('Senha salva ✓'); try { localStorage.setItem('oc_temsenha', '1'); } catch (e) { } carregar(S.chave); });
   }
   if (ds.semsenha) { if (!confirm('Remover a senha? Você passa a entrar só com o código por e-mail.')) return; return call('apiSenhaDefinir', '').then(() => { fechar(); toast('Senha removida'); carregar(S.chave); }); }
-  if (ds.atalho === 'ver') return abrir(atalhoHtml(''));
+  if (ds.atalho === 'ver') { S.atab = 'status'; S.chaveAtalho = ''; return abrir(atalhoHtml('')); }
   if (ds.atalho === 'novo') {
     if (S.d.temAtalho && !confirm('Gerar uma chave nova? O atalho atual para de funcionar até você trocar a chave nele.')) return;
-    return call('apiAtalhoChave').then(r => { abrir(atalhoHtml(r.chave)); carregar(S.chave); });
+    if (!S.atab || S.atab === 'status') S.atab = 'applepay';
+    return call('apiAtalhoChave').then(r => { S.chaveAtalho = r.chave; abrir(atalhoHtml(r.chave)); carregar(S.chave); });
   }
   if (ds.atalho === 'off') { if (!confirm('Desligar o lançamento automático do Apple Pay?')) return; return call('apiAtalhoRemover').then(() => { fechar(); toast('Desligado'); carregar(S.chave); }); }
   if (ds.pinset) return abrirLock('novo', 'Escolha um PIN de 4 a 6 números');

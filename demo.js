@@ -1184,6 +1184,7 @@ function dadosMes_(chave, email) {
     temSenha: senhaAtiva_(),
     temAgente: !!cfg_('GEMINI_API_KEY'),
     disparos: (function () { try { return JSON.parse(propsUsuario_().getProperty('ATK_LOG') || '[]'); } catch (e) { return []; } })(),
+    disparosUlt: (function () { try { return JSON.parse(propsUsuario_().getProperty('ATK_ULT') || '{}'); } catch (e) { return {}; } })(),
     fixos: base.fixos.map(f => ({
       id: f.id, tipo: f.tipo, desc: f.desc, cat: f.cat, valor: f.valor, dia: f.dia, util: f.util, quem: f.quem, pag: f.pag,
       cx: f.cx, inicio: f.inicio, parcelas: f.parcelas, ativo: f.ativo, parcelaAtual: parcelaNoMes_(f, chave), diaria: f.diaria
@@ -1668,10 +1669,16 @@ function lancarAtalho_(req) {
 
 /** Guarda os 10 últimos disparos do atalho (para conferir no app se a automação está chegando). */
 function registrarDisparo_(req, resultado) {
-  let l = [];
-  try { l = JSON.parse(propsUsuario_().getProperty('ATK_LOG') || '[]'); } catch (e) { }
-  l.unshift({ em: Utilities.formatDate(new Date(), tz_(), 'dd/MM HH:mm'), loja: String(req.loja || req.frase || (req.texto ? '“' + String(req.texto).replace(/\s+/g, ' ').slice(0, 60) + '”' : '')).slice(0, 64), valor: String(req.valor == null ? '' : req.valor).slice(0, 20), r: String(resultado).slice(0, 80) });
-  propsUsuario_().setProperty('ATK_LOG', JSON.stringify(l.slice(0, 10)));
+  const tipo = req.frase ? 'siri' : (req.texto || req.titulo || req.app) ? 'banco' : 'applepay';
+  const em = Utilities.formatDate(new Date(), tz_(), 'dd/MM HH:mm'), p = propsUsuario_();
+  let l = [], ult = {};
+  try { l = JSON.parse(p.getProperty('ATK_LOG') || '[]'); } catch (e) { }
+  try { ult = JSON.parse(p.getProperty('ATK_ULT') || '{}'); } catch (e) { }
+  const txt = [req.titulo, req.texto].filter(Boolean).join(' · ').replace(/\s+/g, ' ');
+  l.unshift({ em: em, tipo: tipo, app: String(req.app || req.cartao || '').slice(0, 30), loja: String(req.loja || req.frase || (txt ? '“' + txt.slice(0, 90) + '”' : '')).slice(0, 100), valor: String(req.valor == null ? '' : req.valor).slice(0, 20), r: String(resultado).slice(0, 100) });
+  ult[tipo] = { em: em, r: String(resultado).slice(0, 100) };
+  p.setProperty('ATK_LOG', JSON.stringify(l.slice(0, 30)));
+  p.setProperty('ATK_ULT', JSON.stringify(ult));
 }
 
 /**
