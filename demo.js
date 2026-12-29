@@ -2363,7 +2363,7 @@ function apiImportar(itens, op, chave) {
 function descExtrato_(d, entrada) {
   const m = d.match(/^\s*(?:pix|ted|transf(?:er[eê]ncia)?)\b\s*(?:transf(?:er[eê]ncia)?|enviad[oa]|env|emitid[oa]|recebid[oa]|rec|qrs|qr ?code|-|:)*\s*(.*)$/i);
   if (!m || !m[1]) return nomeLoja_(d);
-  const resto = m[1].replace(/^[-–:\s]+/, '').replace(/\s+\d{2}\/\d{2}(\/\d{2,4})?\s*$/, '').replace(/[-–:]\s*$/, '').trim();
+  const resto = m[1].replace(/^[-–:·\s]+/, '').replace(/\s*\d{2}\/\d{2}(\/\d{2,4})?\s*$/, '').replace(/[-–:]\s*$/, '').trim();
   if (!resto) return nomeLoja_(d);
   return (entrada ? 'Pix de ' : 'Pix para ') + nomeLoja_(resto);
 }

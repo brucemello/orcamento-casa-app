@@ -357,7 +357,7 @@ nav .fab svg{width:28px;height:28px}
 <div class="sync" id="sync">Salvando…</div>
 
 <script src="config.js"></script>
-<script>window.VERSAO_WEB = 'd55e10a · 29/12 17:59';</script>
+<script>window.VERSAO_WEB = 'eca5089 · 29/12 18:07';</script>
 <script src="api.js"></script>
 <script>
 /* ======================================================================= ícones */
@@ -1265,6 +1265,73 @@ function lerOFX(txt) {
     return { data: dataBR(tag(b, 'DTPOSTED')), valor: Math.abs(v), tipo: v < 0 ? 'Despesa' : 'Receita', desc: tag(b, 'MEMO') || tag(b, 'NAME') || 'Lançamento', fitid: tag(b, 'FITID'), bruto: v };
   }).filter(x => x.data && x.valor).map(x => (cartao && x.bruto > 0 && /pagamento|payment/i.test(x.desc)) ? Object.assign(x, { tipo: 'Receita' }) : x);
 }
+/* ---- PDF: texto com pdf.js (carregado só quando precisa), depois linhas → lançamentos */
+let PDFJS_ = null;
+function carregarPdfJs() {
+  if (PDFJS_) return PDFJS_;
+  // pdf.js vai junto com o app (web/vendor); no Apps Script cai para o cdnjs
+  const base = /script\.google|googleusercontent/.test(location.host) ? 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/' : 'vendor/';
+  PDFJS_ = new Promise((ok, erro) => {
+    const sc = document.createElement('script'); sc.src = base + 'pdf.min.js';
+    sc.onload = () => { window.pdfjsLib.GlobalWorkerOptions.workerSrc = base + 'pdf.worker.min.js'; ok(window.pdfjsLib); };
+    sc.onerror = () => { PDFJS_ = null; erro(new Error('Não consegui carregar o leitor de PDF (sem internet?).')); };
+    document.head.appendChild(sc);
+  });
+  return PDFJS_;
+}
+async function linhasDoPdf(buf) {
+  const lib = await carregarPdfJs(), doc = await lib.getDocument({ data: buf }).promise, out = [];
+  for (let n = 1; n <= doc.numPages; n++) {
+    const pg = await doc.getPage(n), tc = await pg.getTextContent(), porY = [];
+    tc.items.forEach(it => {
+      if (!it.str || !it.str.trim()) return;
+      const y = it.transform[5], x = it.transform[4];
+      let l = porY.find(r => Math.abs(r.y - y) < 3);
+      if (!l) porY.push(l = { y: y, partes: [] });
+      l.partes.push({ x: x, t: it.str });
+    });
+    porY.sort((a, b) => b.y - a.y).forEach(l => out.push(l.partes.sort((a, b) => a.x - b.x).map(p => p.t).join(' ').replace(/\s+/g, ' ').trim()));
+  }
+  return out;
+}
+const MESES_PT = ['janeiro', 'fevereiro', 'marco', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+/** Linhas de um extrato em PDF → [{data, valor, tipo, desc}]. Aceita "05/12 PIX TRANSF FULANO -120,00" e blocos "Pix enviado / Fulano / - R$ 1,00" sob "29 de dezembro de 2026". */
+function lerLinhasExtrato(linhas, hojeIso) {
+  const hoje = hojeIso || new Date().toISOString().slice(0, 10);
+  let ano = +hoje.slice(0, 4);
+  const mAno = linhas.join(' ').match(/\b\d{2}\/\d{2}\/(20\d{2})\b/) || linhas.join(' ').match(/\b(?:de\s+)?(20\d{2})\b/);
+  if (mAno) ano = +mAno[1];
+  const iso = (d, m, a) => (a ? (String(a).length === 2 ? '20' + a : a) : ano) + '-' + String(m).padStart(2, '0') + '-' + String(d).padStart(2, '0');
+  const RE_VAL = /(?:^|\s)([-–−+]?\s?(?:R\$\s?)?[-–−]?\s?\d{1,3}(?:\.\d{3})*,\d{2})\s*([DC])?\s*$/;
+  const IGNORA = /^(saldo|saldo do dia|saldo anterior|saldo final|total|extrato|lan[cç]amentos|data|descri[cç][aã]o|valor|ag[eê]ncia|conta|per[ií]odo|p[aá]gina|cpf|cnpj|cliente|recentes|futuros|entradas e sa[ií]das)\b/i;
+  const out = []; let dataAtual = '', buffer = [];
+  linhas.forEach(raw => {
+    let l = raw.trim(); if (!l) return;
+    const n = norm(l);
+    // cabeçalho de dia: "29 de dezembro de 2026" / "Hoje, 29 de dezembro" / "29/12/2026" sozinho
+    let mh = n.match(/^(?:hoje,?\s*|ontem,?\s*)?(\d{1,2}) de ([a-z]+)(?: de (\d{4}))?/);
+    if (mh && MESES_PT.indexOf(mh[2]) >= 0 && !RE_VAL.test(l)) { dataAtual = iso(mh[1], MESES_PT.indexOf(mh[2]) + 1, mh[3]); buffer = []; return; }
+    mh = l.match(/^(\d{2})\/(\d{2})(?:\/(\d{2,4}))?$/);
+    if (mh) { dataAtual = iso(mh[1], mh[2], mh[3]); buffer = []; return; }
+    if (/^saldo/i.test(n) || /saldo do dia|saldo anterior|saldo em conta|saldo dispon/i.test(n)) { buffer = []; return; }
+    const mv = l.match(RE_VAL);
+    if (!mv) { if (!IGNORA.test(n) && l.length < 80) { buffer.push(l); if (buffer.length > 2) buffer.shift(); } return; }
+    let resto = l.slice(0, mv.index).trim(), data = dataAtual;
+    const md = resto.match(/^(\d{2})\/(\d{2})(?:\/(\d{2,4}))?\s+/);
+    if (md) { data = iso(md[1], md[2], md[3]); resto = resto.slice(md[0].length); }
+    if (!data) { buffer = []; return; }
+    const txtVal = mv[1].replace(/\s/g, '');
+    let v = numBR(txtVal.replace(/[–−]/g, '-'));
+    if (mv[2] === 'D') v = -Math.abs(v); else if (mv[2] === 'C') v = Math.abs(v);
+    const desc = buffer.concat(resto ? [resto] : []).join(' · ').replace(/\s+/g, ' ').trim();
+    buffer = [];
+    if (isNaN(v) || !v || /^saldo/i.test(norm(desc))) return;
+    out.push({ data: data, valor: Math.abs(v), tipo: v < 0 ? 'Despesa' : 'Receita', desc: desc || 'Lançamento', bruto: v });
+  });
+  // data no futuro (ex.: extrato de dezembro lido em janeiro com ano padrão) volta um ano
+  return out.map(x => x.data > hoje && !mAno ? Object.assign(x, { data: (+x.data.slice(0, 4) - 1) + x.data.slice(4) }) : x);
+}
+
 function lerCSV(txt) {
   txt = txt.replace(/^﻿/, '');
   const linhas = txt.split(/\r?\n/).filter(l => l.trim());
@@ -1290,9 +1357,9 @@ function aplicarSinal(itens, positivoEhGasto) {
 function formImportar() {
   S.imp = { conta: '', itens: [], previa: null, inverter: false, ofx: false };
   abrir('<h3>Importar extrato<button data-close="1">×</button></h3>' +
-    '<div class="note">Baixe o extrato ou a fatura no app/site do banco em <b>OFX</b> (melhor) ou <b>CSV</b> e escolha o arquivo aqui. O arquivo é lido no próprio celular; o que já estiver lançado aparece como <b>duplicado</b> e fica de fora.</div>' +
+    '<div class="note">Baixe o extrato ou a fatura no app/site do banco em <b>PDF</b>, <b>OFX</b> ou <b>CSV</b> e escolha o arquivo aqui. O arquivo é lido no próprio celular; o que já estiver lançado aparece como <b>duplicado</b> e fica de fora.</div>' +
     ((S.d.contas || []).length ? '<div class="f"><label>De qual conta ou cartão?</label><div class="pills">' + S.d.contas.map(c => '<button data-impconta="' + esc(c.nome) + '">' + esc(c.icone + ' ' + c.nome) + '</button>').join('') + '</div></div>' : '') +
-    '<label class="btn" style="display:block;text-align:center;cursor:pointer">📄 Escolher arquivo<input type="file" id="fExtrato" accept=".ofx,.qfx,.csv,.txt,text/csv,application/x-ofx" hidden></label><div id="impPrev"></div>');
+    '<label class="btn" style="display:block;text-align:center;cursor:pointer">📄 Escolher arquivo<input type="file" id="fExtrato" accept=".ofx,.qfx,.csv,.txt,.pdf,text/csv,application/x-ofx,application/pdf" hidden></label><div id="impPrev"></div>');
 }
 const ehPixImp = x => /\bpix\b|transf|\bted\b/i.test(x.desc);
 function paraMimImp(x) {
@@ -1345,6 +1412,15 @@ document.addEventListener('submit', e => {
 document.addEventListener('change', e => {
   if (e.target.id !== 'fExtrato' || !e.target.files[0] || !S.imp) return;
   const f = e.target.files[0], fr = new FileReader();
+  if (/\.pdf$/i.test(f.name) || f.type === 'application/pdf') {
+    $('#impPrev').innerHTML = '<div class="empty">Lendo o PDF…</div>';
+    f.arrayBuffer().then(linhasDoPdf).then(ls => {
+      const im = S.imp; im.ofx = true; im.itens = lerLinhasExtrato(ls, S.d.hoje);
+      if (!im.itens.length) { $('#impPrev').innerHTML = '<div class="note" style="margin-top:12px">Não encontrei lançamentos nesse PDF. Se for um PDF de imagem (escaneado) não dá para ler; senão me mande um exemplo que eu ajusto a leitura.</div>'; return; }
+      previaImportar();
+    }).catch(err => { $('#impPrev').innerHTML = '<div class="note" style="margin-top:12px">' + esc(err.message || String(err)) + '</div>'; });
+    return;
+  }
   fr.onload = () => {
     let txt = String(fr.result || '');
     if (/�/.test(txt.slice(0, 2000))) { const fr2 = new FileReader(); fr2.onload = () => processar(String(fr2.result)); fr2.readAsText(f, 'ISO-8859-1'); return; }
