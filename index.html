@@ -75,6 +75,10 @@ body:not([data-tab="inicio"]) .months{margin-bottom:2px}
 .rapido button{width:40px;height:40px;border-radius:14px;border:0;background:var(--g1);color:#fff;display:grid;place-items:center;flex:none}
 .rapido button svg{width:20px;height:20px}
 .dica{display:block;color:var(--muted);font-size:12px;margin:6px 4px 0}
+/* Mais não depende de mês nem de pessoa: cabeçalho só com o nome */
+body[data-tab="mais"] .people,body[data-tab="mais"] .months{display:none}
+body[data-tab="mais"] .top{padding-bottom:6px}
+.voltar{border:0;background:none;color:var(--g1);font:inherit;font-weight:700;font-size:16px;padding:4px 0;cursor:pointer}
 .duo{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:-44px 16px 0;position:relative;z-index:2}
 .mini{background:var(--card);border-radius:18px;padding:14px;box-shadow:var(--shadow);display:flex;gap:10px;align-items:center;border:0;text-align:left}
 .mini .ic{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;flex:none}
@@ -357,7 +361,7 @@ nav .fab svg{width:28px;height:28px}
 <div class="sync" id="sync">Salvando…</div>
 
 <script src="config.js"></script>
-<script>window.VERSAO_WEB = '28ec30b · 29/12 18:37';</script>
+<script>window.VERSAO_WEB = '5c4435a · 29/12 20:11';</script>
 <script src="api.js"></script>
 <script>
 /* ======================================================================= ícones */
@@ -630,7 +634,7 @@ function vInicio() {
   // acertos (só se houver)
   const ac = (d.acertos && d.acertos.saldo) || [];
   if (ac.length) h += '<section class="sec"><div class="card list">' + ac.map(a =>
-    '<div class="row" data-go="mais"><div class="cic" style="background:var(--g3)">🤝</div><div class="nm"><div>' + (a.valor > 0 ? 'Você deve para ' + esc(a.pessoa) : esc(a.pessoa) + ' te deve') + '</div><small>Acertos em aberto</small></div><div class="v num ' + (a.valor > 0 ? 'desp' : 'rec') + '"><span class="money">' + brl(Math.abs(a.valor)) + '</span></div></div>').join('') + '</div></section>';
+    '<div class="row" data-go="mais" data-sub="acertos"><div class="cic" style="background:var(--g3)">🤝</div><div class="nm"><div>' + (a.valor > 0 ? 'Você deve para ' + esc(a.pessoa) : esc(a.pessoa) + ' te deve') + '</div><small>Acertos em aberto</small></div><div class="v num ' + (a.valor > 0 ? 'desp' : 'rec') + '"><span class="money">' + brl(Math.abs(a.valor)) + '</span></div></div>').join('') + '</div></section>';
   // atividade de outras pessoas
   if (!d.solo && d.atividade && d.atividade.length) h += '<section class="sec"><h2>Atividade</h2><div class="card list">' + d.atividade.slice(0, 3).map(a =>
     '<div class="row" data-edit="' + esc(a.id) + '"><div class="avatar" style="width:30px;height:30px;font-size:13px;background:' + corDe(a.nome) + ';color:#fff;' + bgFoto(a.nome) + '">' + esc(a.nome.charAt(0)) + '</div><div class="nm"><div style="font-weight:600">' + esc(a.nome) + ' ' + (a.status === 'pago' ? (a.tipo === 'Receita' ? 'recebeu' : 'pagou') : 'lançou') + ' <b>' + esc(a.desc) + '</b></div><small>' + esc(a.quando) + '</small></div><div class="v num money">' + brl(a.valor) + '</div></div>').join('') + '</div></section>';
@@ -651,7 +655,7 @@ function serieHtml() {
 }
 function caixinhasHtml() {
   const d = S.d; if (!d.caixinhas.length) return '';
-  return '<section class="sec"><h2>Caixinhas <a data-go="mais">gerenciar</a></h2><div class="hscroll cxs">' + d.caixinhas.map(c =>
+  return '<section class="sec"><h2>Caixinhas <a data-go="mais" data-sub="cx">gerenciar</a></h2><div class="hscroll cxs">' + d.caixinhas.map(c =>
     '<button class="cxc" data-cx="' + esc(c.nome) + '"><div class="e">' + esc(c.icone) + '</div><b class="num money">' + brl(c.saldo) + '</b><small>' + esc(c.nome) + '</small>' +
     (c.meta ? '<div class="prog"><i style="width:' + c.pct + '%;background:var(--cx)"></i></div><small>' + c.pct + '% de ' + brl(c.meta) + '</small>' : '') + '</button>').join('') + '</div></section>';
 }
@@ -875,11 +879,12 @@ function relatoriosHtml() {
 
 function vMais() {
   const d = S.d;
-  let h = '<section class="sec"><h2>Caixinhas <a data-novo="cx">+ nova</a></h2><div class="card list">' + (d.caixinhas.map(c =>
+  const sec = {};
+  sec.cx = '<section class="sec"><h2>Caixinhas <a data-novo="cx">+ nova</a></h2><div class="card list">' + (d.caixinhas.map(c =>
     '<div class="row" data-cxedit="' + esc(c.nome) + '"><div class="cic" style="background:#f1eafe">' + esc(c.icone) + '</div><div class="nm"><div>' + esc(c.nome) + '</div><small class="num">' + (c.meta ? c.pct + '% da meta de <span class="money">' + brl(c.meta) + '</span>' : 'sem meta') + '</small>' +
     (c.meta ? '<div class="prog"><i style="width:' + c.pct + '%;background:var(--cx)"></i></div>' : '') + '</div><div class="v cx num money">' + brl(c.saldo) + '</div></div>').join('') || '<div class="empty">Nenhuma caixinha.</div>') + '</div></section>';
-  h += '<section class="sec"><h2>Importar</h2><div class="card list"><div class="row" data-importar="1"><span style="font-size:20px">📄</span><div class="nm"><div>Importar extrato ou fatura (OFX/CSV)</div><small>Do app/site do banco; ignora o que já foi lançado</small></div>' + ic('chev').replace('<svg', '<svg style="width:18px;height:18px;color:var(--muted)"') + '</div></div></section>';
-  h += '<section class="sec"><h2>Contas e cartões <a data-conta="nova">+ nova</a></h2><div class="card list">' + ((d.contas || []).length ? d.contas.map(c =>
+  sec.importar = '<section class="sec"><h2>Importar</h2><div class="card list"><div class="row" data-importar="1"><span style="font-size:20px">📄</span><div class="nm"><div>Importar extrato ou fatura (OFX/CSV)</div><small>Do app/site do banco; ignora o que já foi lançado</small></div>' + ic('chev').replace('<svg', '<svg style="width:18px;height:18px;color:var(--muted)"') + '</div></div></section>';
+  sec.contas = '<section class="sec"><h2>Contas e cartões <a data-conta="nova">+ nova</a></h2><div class="card list">' + ((d.contas || []).length ? d.contas.map(c =>
     '<div class="row" data-contaver="' + esc(c.nome) + '"><div class="cic" style="background:' + c.cor + '33">' + esc(c.icone) + '</div><div class="nm"><div>' + esc(c.nome) + '</div><small>' + esc(c.tipo) +
     (c.tipo === 'Cartão de crédito' ? ' · fecha dia ' + c.fechamento + ' · vence dia ' + c.vencimento : '') + '</small></div>' +
     (c.tipo === 'Cartão de crédito' ? '<div class="v num desp"><span class="money">' + brl(c.aVencer ? c.aVencer.total : 0) + '</span><small>próx. fatura</small></div>'
@@ -887,18 +892,21 @@ function vMais() {
     : '<div class="empty" style="padding:16px">Cadastre suas contas (corrente, dinheiro, investimento) e cartões com dia de fechamento e vencimento. As compras caem sozinhas na fatura certa.</div>') + '</div></section>';
   const ac = d.acertos || { saldo: [], itens: [] };
   const outros = d.pessoas.filter(p => p.nome !== d.eu.nome);
+  sec.acertos = '';
   if (outros.length) {
+    let h = '';
     h += '<section class="sec"><h2>Acertos <a data-acerto="novo">+ anotar</a></h2>';
     h += '<div class="card list">' + (ac.saldo.length ? ac.saldo.map(a => '<div class="row" style="cursor:default"><div class="cic" style="background:var(--g3)">🤝</div><div class="nm"><div>' + (a.valor > 0 ? 'Você deve para ' + esc(a.pessoa) : esc(a.pessoa) + ' te deve') + '</div><small>Total em aberto</small></div><div class="v num ' + (a.valor > 0 ? 'desp' : 'rec') + '"><span class="money">' + brl(Math.abs(a.valor)) + '</span></div></div>').join('')
       : '<div class="empty" style="padding:16px">Nada em aberto. Anote aqui o que precisa pagar a ' + esc(outros.map(p => p.nome).join(' / ')) + ' (ou o que te devem).</div>');
     h += ac.itens.map(a => '<div class="row" data-acertoedit="' + esc(a.id) + '" style="' + (a.pago ? 'opacity:.55' : '') + '"><div class="nm"><div>' + esc(a.desc) + '</div><small>' + esc(a.de + ' → ' + a.para) + ' · ' + a.data.slice(8) + '/' + a.data.slice(5, 7) + (a.pago ? ' · acertado' : '') + '</small></div><div class="v num money">' + brl(a.valor) + '</div>' +
       '<button class="chk' + (a.pago ? ' on' : '') + '" data-acerto="' + (a.pago ? 'reabrir' : 'pago') + '" data-id="' + esc(a.id) + '" aria-label="Acertado">' + ic('check', 3) + '</button></div>').join('') + '</div></section>';
+    sec.acertos = h;
   }
-  h += '<section class="sec"><h2>Pessoas <a data-novo="pes">+ adicionar</a></h2>' + (d.solo ? '<div class="note">Modo só você: o app mostra apenas as suas receitas e despesas. Quando quiser incluir outra pessoa, coloque o e-mail dela aqui.</div>' : '') + '<div class="card list">' + d.pessoas.map(p =>
+  sec.pessoas = '<section class="sec"><h2>Pessoas <a data-novo="pes">+ adicionar</a></h2>' + (d.solo ? '<div class="note">Modo só você: o app mostra apenas as suas receitas e despesas. Quando quiser incluir outra pessoa, coloque o e-mail dela aqui.</div>' : '') + '<div class="card list">' + d.pessoas.map(p =>
     '<div class="row" data-pes="' + esc(p.nome) + '"><div class="avatar" style="background:' + p.cor + ';color:#fff;' + bgFoto(p.nome) + '">' + esc(p.nome.charAt(0)) + '</div><div class="nm"><div>' + esc(p.nome) + (p.email.indexOf(d.eu.email) >= 0 ? ' <small style="display:inline;color:var(--muted)">(você)</small>' : '') + '</div><small>' + esc(p.email || 'sem e-mail — toque para convidar') + '</small></div>' + ic('chev').replace('<svg', '<svg style="width:18px;height:18px;color:var(--muted)"') + '</div>').join('') + '</div></section>';
-  h += '<section class="sec"><h2>Categorias <a data-novo="cat">+ nova</a></h2><div class="card list">' + d.categorias.map(c =>
+  sec.categorias = '<section class="sec"><h2>Categorias <a data-novo="cat">+ nova</a></h2><div class="card list">' + d.categorias.map(c =>
     '<div class="row" data-catedit="' + esc(c.nome) + '"' + (c.pai ? ' style="padding-left:34px"' : '') + '><div class="cic" style="background:' + c.cor + '22">' + esc(c.icone) + '</div><div class="nm"><div>' + esc(c.nome) + '</div><small>' + (c.pai ? 'dentro de ' + esc(c.pai) : c.tipo) + (c.limite ? ' · limite <span class="money">' + brl(c.limite) + '</span>' : '') + '</small></div><span style="width:12px;height:12px;border-radius:50%;background:' + c.cor + '"></span></div>').join('') + '</div></section>';
-  h += '<section class="sec"><h2>Preferências</h2><div class="card pad">' +
+  sec.prefsAntigo = '<section class="sec"><h2>Preferências</h2><div class="card pad">' +
     '<div class="f" style="margin:0 0 6px"><label>Cor do app</label><div class="temas">' + [['indigo', '#4f46e5,#7c3aed'], ['oceano', '#0369a1,#06b6d4'], ['grafite', '#18181b,#52525b'], ['rosa', '#be185d,#f43f5e'], ['laranja', '#c2410c,#f59e0b'], ['verde', '#0b8a4a,#13a85c']].map(t =>
       '<button class="' + ((d.prefs.tema || 'indigo') === t[0] ? 'on' : '') + '" data-tema="' + t[0] + '" style="background:linear-gradient(160deg,' + t[1] + ')" aria-label="' + t[0] + '"></button>').join('') + '</div></div>' +
     '<div class="sw"><div><b>Incluir compras no cartão nos totais</b><small>Desligado: só a fatura conta (evita contar duas vezes)</small></div><button class="tog' + (d.prefs.comCartoes ? ' on' : '') + '" data-pref="comCartoes"></button></div>' +
@@ -910,14 +918,14 @@ function vMais() {
     '<div class="sw"><div><b>Ver meses anteriores</b><small>Desligado: só o mês atual e os próximos</small></div><button class="tog' + (d.prefs.passado ? ' on' : '') + '" data-pref="passado"></button></div>' +
     (d.solo ? '' : '<div class="f" style="margin:10px 0 0"><label>Ao lançar, já marcar como de</label><div class="pills">' + pessoasTodas().map(p => '<button class="' + ((d.prefs.quemPadrao || d.eu.nome) === p.nome ? 'on' : '') + '" data-qpad="' + esc(p.nome) + '">' + esc(p.nome) + '</button>').join('') + '</div></div>') +
     '<p style="color:var(--muted);font-size:12px;margin:12px 0 0">Vale para você em todos os aparelhos.</p></div></section>';
-  h += '<section class="sec menu"><h2>Apple Pay, Siri e widget</h2><div class="card list">' +
+  sec.auto = '<section class="sec menu"><h2>Apple Pay, Siri e widget</h2><div class="card list">' +
     (d.temAtalho
       ? '<div class="row" data-atalho="ver"><span style="font-size:20px">⚡</span><div class="nm"><div>Lançamento automático</div><small>' + autoResumo() + '</small></div>' + ic('chev').replace('<svg', '<svg style="width:18px;height:18px;color:var(--muted)"') + '</div>'
       : '<div class="row" data-atalho="novo"><span style="font-size:20px">⚡</span><div class="nm"><div>Lançamento automático</div><small>Apple Pay, compras e Pix pelo banco</small></div>' + ic('chev').replace('<svg', '<svg style="width:18px;height:18px;color:var(--muted)"') + '</div>') +
     '<div class="row" data-siri="ver"><span style="font-size:20px">🎙️</span><div class="nm"><div>Lançar falando com a Siri</div><small>' + ((d.extras || {}).siri ? 'Ligado · “E aí Siri, lançar gasto”' : '“E aí Siri, lançar gasto” → “35 padaria”') + '</small></div>' + ic('chev').replace('<svg', '<svg style="width:18px;height:18px;color:var(--muted)"') + '</div>' +
     '<div class="row" data-widget="ver"><span style="font-size:20px">📱</span><div class="nm"><div>Widget na tela inicial</div><small>' + ((d.extras || {}).widget ? 'Ligado' : 'Pode gastar hoje, semana e mês') + '</small></div>' + ic('chev').replace('<svg', '<svg style="width:18px;height:18px;color:var(--muted)"') + '</div>' +
     '</div></section>';
-  h += '<section class="sec menu"><h2>Segurança</h2><div class="card list">' +
+  sec.seguranca = '<section class="sec menu"><h2>Segurança</h2><div class="card list">' +
     (window.BIO ? (BIO.temLocal() && d.temBio
       ? '<div class="row" data-biooff="1"><span style="font-size:20px">🙂</span><div class="nm"><div>Face ID ativado</div><small>Toque para desativar neste aparelho</small></div></div>'
       : '<div class="row" data-bioon="1"><span style="font-size:20px">🙂</span><div class="nm"><div>Desbloquear com Face ID</div><small>Pede o rosto sempre ao abrir o app</small></div></div>') : '') +
@@ -927,14 +935,75 @@ function vMais() {
       '' : '') + (d.pin ? '<div class="row" data-pinlock="1">' + ic('eyeoff') + '<div class="nm"><div>Bloquear agora</div></div></div>' : '') +
     (window.PWA ? '<div class="row" data-sair="1">' + ic('chev') + '<div class="nm"><div>Sair desta conta</div><small>' + esc(d.eu.email) + '</small></div></div>' : '') +
     '</div></section>';
-  h += '<section class="sec menu"><div class="card list">' +
+  sec.sistema = '<section class="sec menu"><div class="card list">' +
     '<a class="row" href="' + esc(d.planilhaUrl) + '" target="_blank" style="color:inherit;text-decoration:none">' + ic('sheet') + '<div class="nm"><div>Abrir a planilha</div><small>Tudo fica no Google Planilhas, editável</small></div></a>' +
     '<div class="row" data-reload="1">' + ic('refresh') + '<div class="nm"><div>Atualizar dados</div><small>Recarrega da planilha</small></div></div>' +
     (d.dono ? '<div class="row" data-publicar="1">' + ic('up') + '<div class="nm"><div>Publicar atualização do servidor</div><small>Coloca o código mais novo do Apps Script no ar</small></div></div>' : '') +
     (window.PWA ? '<div class="row" data-atualizarweb="1">' + ic('refresh') + '<div class="nm"><div>Verificar atualização do app</div><small>App ' + esc(PWA.versao) + ' · servidor ' + esc(d.versao) + '</small></div></div>'
       : '<div class="row" data-recarregar="1">' + ic('repeat') + '<div class="nm"><div>Recarregar o app</div><small>Versão rodando: ' + esc(d.versao) + '</small></div></div>') + '</div>' +
     '<p style="text-align:center;color:var(--muted);font-size:12px;margin:18px 0 0">Orçamento Casa 2.0 · ' + esc(d.eu.email) + '</p></section>';
-  return h;
+  return maisMontar(sec);
+}
+
+/* ---- Mais: menu organizado; cada item abre uma tela própria com voltar */
+const MAIS_ITENS = {
+  contas: ['💳', 'Contas e cartões'], categorias: ['🏷️', 'Categorias'], cx: ['🐷', 'Caixinhas'], pessoas: ['👥', 'Pessoas'], acertos: ['🤝', 'Acertos'],
+  importar: ['📄', 'Importar extrato'], auto: ['⚡', 'Apple Pay, banco, Siri e widget'],
+  aparencia: ['🎨', 'Aparência'], prefs: ['⚙️', 'Preferências'], notif: ['🔔', 'Notificações'], seguranca: ['🔒', 'Segurança'], sistema: ['🛠️', 'Planilha e atualizações']
+};
+function maisSubtitulo(k) {
+  const d = S.d, nc = (d.contas || []).length;
+  return {
+    contas: nc ? nc + ' cadastrada' + (nc > 1 ? 's' : '') : 'cadastre contas e cartões',
+    categorias: d.categorias.filter(c => !c.pai).length + ' categorias' + (d.categorias.some(c => c.pai) ? ' · ' + d.categorias.filter(c => c.pai).length + ' subcategorias' : ''),
+    cx: d.caixinhas.length ? d.caixinhas.length + ' · ' + brl(d.caixinhas.reduce((a, c) => a + c.saldo, 0)) : 'nenhuma ainda',
+    pessoas: d.pessoas.map(p => p.nome).join(', '),
+    acertos: (d.acertos && d.acertos.saldo.length) ? d.acertos.saldo.map(a => (a.valor > 0 ? 'você deve ' : 'te devem ') + brl(Math.abs(a.valor))).join(' · ') : 'nada em aberto',
+    importar: 'PDF, OFX ou CSV do banco',
+    auto: autoResumo(),
+    aparencia: 'cor do app',
+    prefs: 'totais, meses, lançamento padrão, Pix da casa',
+    notif: 'e-mails de alerta e avisos',
+    seguranca: [window.BIO && BIO.temLocal() && d.temBio ? 'Face ID' : '', d.temPin ? 'PIN' : '', d.temSenha ? 'senha' : ''].filter(Boolean).join(' · ') || 'Face ID, PIN e senha',
+    sistema: (window.PWA ? 'app ' + PWA.versao + ' · ' : '') + 'servidor ' + d.versao
+  }[k] || '';
+}
+function maisMontar(sec) {
+  const d = S.d, sub = S.maisSub;
+  const chev = ic('chev').replace('<svg', '<svg style="width:18px;height:18px;color:var(--muted)"');
+  if (sub) {
+    const it = MAIS_ITENS[sub] || ['', ''];
+    let corpo = sec[sub] !== undefined ? sec[sub] : maisPagina(sub);
+    // o título do bloco vira o título da tela; o link "+ novo" vira botão
+    corpo = corpo.replace(/<h2>[^<]*(<a [^>]*>[^<]*<\/a>)?<\/h2>/, (m, a) => a ? '<div style="display:flex;justify-content:flex-end;margin:0 0 10px">' + a.replace('<a ', '<a class="chip on" style="text-decoration:none" ') + '</div>' : '');
+    return '<section class="sec" style="margin-bottom:0"><button class="voltar" data-mais="">‹ Mais</button>' +
+      '<h2 style="font-size:24px;margin:8px 0 4px">' + it[0] + ' ' + it[1] + '</h2></section>' + corpo;
+  }
+  const grupo = (titulo, ks) => '<section class="sec menu"><h2>' + titulo + '</h2><div class="card list">' + ks.filter(k => k !== 'acertos' || sec.acertos).map(k =>
+    '<div class="row" data-mais="' + k + '"><span style="font-size:20px;width:26px;text-align:center">' + MAIS_ITENS[k][0] + '</span><div class="nm"><div>' + MAIS_ITENS[k][1] + '</div><small>' + esc(maisSubtitulo(k)) + '</small></div>' + chev + '</div>').join('') + '</div></section>';
+  return grupo('Cadastros', ['contas', 'categorias', 'cx', 'pessoas', 'acertos']) +
+    grupo('Importação e automação', ['importar', 'auto']) +
+    grupo('Configurações', ['aparencia', 'prefs', 'notif', 'seguranca', 'sistema']) +
+    '<p style="text-align:center;color:var(--muted);font-size:12px;margin:18px 0 0">Orçamento Casa 2.0 · ' + esc(d.eu.email) + '</p>';
+}
+function maisPagina(k) {
+  const d = S.d, sw = (pref, tit, sub, on) => '<div class="sw"><div><b>' + tit + '</b><small>' + sub + '</small></div><button class="tog' + (on ? ' on' : '') + '" data-pref="' + pref + '"></button></div>';
+  if (k === 'aparencia') return '<section class="sec"><div class="card pad"><div class="f" style="margin:0"><label>Cor do app</label><div class="temas">' +
+    [['indigo', '#4f46e5,#7c3aed'], ['oceano', '#0369a1,#06b6d4'], ['grafite', '#18181b,#52525b'], ['rosa', '#be185d,#f43f5e'], ['laranja', '#c2410c,#f59e0b'], ['verde', '#047857,#10b981']].map(t =>
+      '<button class="' + ((d.prefs.tema || 'indigo') === t[0] ? 'on' : '') + '" data-tema="' + t[0] + '" style="background:linear-gradient(160deg,' + t[1] + ')" aria-label="' + t[0] + '"></button>').join('') + '</div></div></div></section>';
+  if (k === 'prefs') return '<section class="sec"><div class="card pad">' +
+    sw('comCartoes', 'Incluir compras no cartão nos totais', 'Desligado: só a fatura conta (evita contar duas vezes)', d.prefs.comCartoes) +
+    sw('passado', 'Ver meses anteriores', 'Desligado: só o mês atual e os próximos', d.prefs.passado) +
+    (d.solo ? '' : '<div class="f" style="margin:12px 0 0"><label>Ao lançar, já marcar como de</label><div class="pills">' + pessoasTodas().map(p => '<button class="' + ((d.prefs.quemPadrao || d.eu.nome) === p.nome ? 'on' : '') + '" data-qpad="' + esc(p.nome) + '">' + esc(p.nome) + '</button>').join('') + '</div></div>') +
+    (d.solo ? '' : '<div class="f" style="margin:12px 0 0"><label>Pix para outra pessoa da casa (automação do banco)</label><div class="pills">' +
+      [['ignorar', 'Ignorar (é dinheiro da casa)'], ['despesa', 'Lançar como despesa']].map(x => '<button class="' + ((d.prefs.pixCasa || 'ignorar') === x[0] ? 'on' : '') + '" data-pixcasa="' + x[0] + '">' + x[1] + '</button>').join('') +
+      '</div><small style="color:var(--muted)">Pix para outra conta sua é sempre ignorado.</small></div>') +
+    '<p style="color:var(--muted);font-size:12px;margin:12px 0 0">Vale para você em todos os aparelhos.</p></div></section>';
+  if (k === 'notif') return '<section class="sec"><div class="card pad">' +
+    sw('alertasEmail', 'Alertas por e-mail', 'Resumo às 8h: contas vencendo/atrasadas e limites de categoria (só o que é novo)', d.prefs.alertasEmail !== false) +
+    (d.solo ? '' : sw('avisar', 'Avisar por e-mail quando alguém pagar', 'Ex.: "Fulano pagou: Luz R$ 230"', d.prefs.avisar)) +
+    '</div><div class="note" style="margin-top:12px">Lembretes de boleto que chegam pela notificação do banco aparecem num aviso ao abrir o app e no quadro Avisos do Início.</div></section>';
+  return '';
 }
 
 /* ======================================================================= formulários */
@@ -1652,7 +1721,7 @@ function marcar(id) {
 
 /* ======================================================================= eventos */
 document.addEventListener('click', e => {
-  const t = e.target.closest('button,[data-edit],[data-fixo],[data-cat],[data-cxedit],[data-pes],[data-catedit],[data-reload],[data-go],a[data-novo],a[data-novofixo],a[data-movcx],[data-pinset],[data-pinoff],[data-pinlock],[data-publicar],[data-recarregar],[data-bioon],[data-biooff],[data-sair],[data-atualizarweb],[data-atalho],[data-senha],[data-share],[data-compart],[data-tema],[data-acerto],[data-acertoedit],[data-salvaracerto],[data-delacerto],[data-div],[data-dia],[data-novovenc],[data-novolanc],a[data-pref],a[data-per],[data-contaver],[data-conta],[data-tipoconta],[data-salvarconta],[data-delconta],a[data-lancfat],[data-pagconta],[data-abrir],[data-importar],[data-impconta],[data-impfiltro],[data-impmes],[data-impinv],[data-impmarca],[data-impgravar],[data-dstep],[data-diacfg],[data-diaativar],[data-selmodo],[data-selav],[data-seltodas],[data-selpagar],[data-colarcomp],[data-agex],[data-agenv],[data-agmic],[data-aglimpar],[data-agchave],[data-compusar],[data-gastar],[data-lemb],[data-siri],[data-widget],[data-atab],[data-afiltro],[data-pixcasa]');
+  const t = e.target.closest('button,[data-edit],[data-fixo],[data-cat],[data-cxedit],[data-pes],[data-catedit],[data-reload],[data-go],a[data-novo],a[data-novofixo],a[data-movcx],[data-pinset],[data-pinoff],[data-pinlock],[data-publicar],[data-recarregar],[data-bioon],[data-biooff],[data-sair],[data-atualizarweb],[data-atalho],[data-senha],[data-share],[data-compart],[data-tema],[data-acerto],[data-acertoedit],[data-salvaracerto],[data-delacerto],[data-div],[data-dia],[data-novovenc],[data-novolanc],a[data-pref],a[data-per],[data-contaver],[data-conta],[data-tipoconta],[data-salvarconta],[data-delconta],a[data-lancfat],[data-pagconta],[data-abrir],[data-importar],[data-impconta],[data-impfiltro],[data-impmes],[data-impinv],[data-impmarca],[data-impgravar],[data-dstep],[data-diacfg],[data-diaativar],[data-selmodo],[data-selav],[data-seltodas],[data-selpagar],[data-colarcomp],[data-agex],[data-agenv],[data-agmic],[data-aglimpar],[data-agchave],[data-compusar],[data-gastar],[data-lemb],[data-siri],[data-widget],[data-atab],[data-afiltro],[data-pixcasa],[data-mais]');
   if (!t) return;
   const ds = t.dataset;
   if (ds.pay) { e.stopPropagation(); return marcar(ds.pay); }
@@ -1715,9 +1784,11 @@ document.addEventListener('click', e => {
   }
   if (ds.qpad) { S.d.prefs.quemPadrao = ds.qpad; render(); return call('apiPrefs', { quemPadrao: ds.qpad }, S.chave).then(aplicar); }
   if (ds.per && !ds.go) { S.periodo = ds.per; S.filtro = 'todas'; return render(); }
-  if (ds.tab) { S.tab = ds.tab; if (ds.tab !== 'trans') { S.filtro = 'todas'; S.busca = ''; } render(); return window.scrollTo(0, 0); }
+  if (ds.mais !== undefined) { S.maisSub = ds.mais; render(); return window.scrollTo(0, 0); }
+  if (ds.tab) { if (ds.tab === 'mais') S.maisSub = ''; S.tab = ds.tab; if (ds.tab !== 'trans') { S.filtro = 'todas'; S.busca = ''; } render(); return window.scrollTo(0, 0); }
   if (ds.go) {
     S.tab = ds.go; S.filtro = 'todas';
+    if (ds.go === 'mais') S.maisSub = ds.sub || '';
     if (ds.go === 'trans') {
       S.periodo = ds.per || 'mensal';
       if (ds.per === 'prox') S.periodo = 'prox';
