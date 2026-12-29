@@ -1728,7 +1728,7 @@ function lerPix_(texto) {
 function lerNotificacao_(texto) {
   const t = String(texto || '').replace(/\s+/g, ' ').trim(), n = norm_(t);
   if (!t) return null;
-  if (/estorno|cancelad|recusad|negad|nao aprovad|pix recebido|recebeu|transferencia recebida|deposito|fatura (fechou|vence|disponivel)|limite disponivel|cashback|rendeu|oferta|promoc/.test(n)) return null;
+  if (/estorno|cancelad|recusad|negad|nao aprovad|pix recebido|recebeu|transferencia recebida|deposito|fatura (fechou|vence|disponivel|paga|quitada)|pagamento (da|de|recebido da) fatura|fatura do cartao foi paga|boleto|debito automatico|agendad|aplicacao|investiment|resgate|limite disponivel|cashback|rendeu|oferta|promoc/.test(n)) return null;
   if (!/compra|gast|pagamento|pagou|debito|credito|aprovad|transacao/.test(n)) return null;
   const mv = t.match(/R\$\s?(\d{1,3}(?:\.\d{3})*,\d{2}|\d+(?:[.,]\d{2})?)/);
   if (!mv) return null;
@@ -1761,7 +1761,8 @@ function lancarPix_(pix, req, email) {
   c.put(kd, '1', 900);
   const tipo = entrou ? TIPO.rec : TIPO.desp;
   salvarLanc_({ tipo: tipo, desc: desc, cat: entrou ? categoriaPara_(nome, TIPO.rec) : categoriaPara_(nome || desc, TIPO.desp), valor: valor, data: new Date(),
-    quem: eu ? eu.nome : CASA, pag: ('Pix ' + String(req.app || '').trim()).trim().slice(0, 40), status: 'pago' }, email, 'pix');
+    quem: eu ? eu.nome : CASA, pag: ('Pix ' + String(req.app || '').trim()).trim().slice(0, 40), status: 'pago',
+    obs: req._original ? 'Veio da notificação' + (req.app ? ' do ' + String(req.app).trim() : '') + ': “' + req._original.slice(0, 200) + '”' : '' }, email, 'pix');
   return { ok: true, msg: '✅ ' + desc + ' ' + brl_(valor) + ' lançado' };
 }
 
@@ -1800,7 +1801,8 @@ function lancarAtalhoValido_(req, email) {
     const campos = Object.keys(req).filter(k => k !== 'chave' && k !== 'acao' && String(req[k] == null ? '' : req[k]).trim());
     throw new Error('Nada para ler: o atalho não mandou o texto da notificação' + (campos.length ? ' (chegou: ' + campos.join(', ') + ')' : ' (chegou vazio)'));
   }
-  const loja = nomeLoja_(req.loja);
+  const loja = nomeLoja_(req.loja === 'Compra no cartão' && req.app ? 'Compra no cartão ' + String(req.app).trim() : req.loja);
+  const origem = req._original ? ('Veio da notificação' + (req.app ? ' do ' + String(req.app).trim() : '') + ': “' + req._original.slice(0, 200) + '”') : (req.valor ? 'Veio do Apple Pay' + (req.cartao ? ' (' + String(req.cartao).slice(0, 30) + ')' : '') : '');
   // mesma compra pode chegar 2x (aproximação + notificação do banco, ou disparo repetido):
   // ignora o mesmo valor em 15 minutos
   const c = CacheService.getScriptCache(), kd = 'atk_' + hashHex_(email + ':' + valor).slice(0, 24);
@@ -1808,7 +1810,7 @@ function lancarAtalhoValido_(req, email) {
   c.put(kd, '1', 900);
   const base = lerBase_(), eu = base.pes.filter(p => p.emails.indexOf(email) >= 0)[0];
   salvarLanc_({ tipo: TIPO.desp, desc: loja, cat: categoriaPara_(loja, TIPO.desp), valor: valor, data: new Date(),
-    quem: eu ? eu.nome : CASA, pag: String(req.cartao || 'Apple Pay').trim().slice(0, 40), status: 'pago' }, email, 'apple pay');
+    quem: eu ? eu.nome : CASA, pag: String(req.cartao || 'Apple Pay').trim().slice(0, 40), status: 'pago', obs: origem }, email, 'apple pay');
   return { ok: true, msg: '✅ ' + loja + ' ' + brl_(valor) + ' lançado' };
 }
 
