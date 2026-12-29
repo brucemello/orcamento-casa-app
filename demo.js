@@ -286,7 +286,7 @@ const DEFAULTS = {
 };
 
 function cfg_(k) {
-  return PropertiesService.getScriptProperties().getProperty(k) || DEFAULTS[k] || '';
+  return SP_().getProperty(k) || DEFAULTS[k] || '';
 }
 
 // ---- src/shared/Dados.js
@@ -331,10 +331,62 @@ const CAMPOS = {
 
 /* ------------------------------------------------------------------ acesso à planilha */
 
+/* ---------------------------------------------------------------- desempenho
+ * Cada execução do Apps Script começa do zero. Para não pagar várias vezes o mesmo custo:
+ *  - SS_: a planilha é aberta uma vez por execução;
+ *  - SP_(): as Propriedades do script são lidas de uma vez (getProperties) e servidas da memória;
+ *  - linhas_(): o conteúdo das abas fica no CacheService (10 min) com a "versão dos dados";
+ *    qualquer gravação troca a versão (dadosMudaram_), então ninguém lê dado velho depois de salvar.
+ *    Dentro de comLock_ (gravações) a leitura é sempre direto da planilha.
+ */
+let SS_ = null, SP_MEMO_ = null, MEMO_ = {}, VER_DADOS_ = null, FRESCO_ = 0;
 function ss_() {
+  if (SS_) return SS_;
   const id = cfg_('PLANILHA_ID');
   if (!id) throw new Error('Planilha não configurada (PLANILHA_ID). Rode setup() no projeto do app.');
-  return SpreadsheetApp.openById(id);
+  return (SS_ = SpreadsheetApp.openById(id));
+}
+function SP_() {
+  const real = PropertiesService.getScriptProperties();
+  if (!SP_MEMO_) { try { SP_MEMO_ = real.getProperties() || {}; } catch (e) { SP_MEMO_ = {}; } }
+  const m = SP_MEMO_;
+  const api = {
+    getProperty: k => (Object.prototype.hasOwnProperty.call(m, k) && m[k] != null ? m[k] : null),
+    setProperty: (k, v) => { real.setProperty(k, v); m[k] = String(v); return api; },
+    deleteProperty: k => { real.deleteProperty(k); delete m[k]; return api; },
+    getProperties: () => Object.assign({}, m),
+    getKeys: () => Object.keys(m),
+    setProperties: (o, apagar) => { real.setProperties(o, apagar); if (apagar) Object.keys(m).forEach(k => { delete m[k]; }); Object.assign(m, o); return api; }
+  };
+  return api;
+}
+function verDados_() {
+  if (VER_DADOS_ == null) VER_DADOS_ = SP_().getProperty('VER_DADOS') || '0';
+  return VER_DADOS_;
+}
+/** Chame depois de gravar na planilha: invalida o cache das abas. */
+function dadosMudaram_() {
+  MEMO_ = {};
+  VER_DADOS_ = Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+  try { SP_().setProperty('VER_DADOS', VER_DADOS_); } catch (e) { }
+}
+function cacheGet_(k) {
+  try {
+    const c = CacheService.getScriptCache(), meta = c.get(k);
+    if (!meta) return null;
+    let txt = '';
+    for (let i = 0; i < +meta; i++) { const p = c.get(k + '#' + i); if (p == null) return null; txt += p; }
+    return JSON.parse(txt, (kk, v) => (v && typeof v === 'object' && v.$d != null) ? new Date(v.$d) : v);
+  } catch (e) { return null; }
+}
+function cachePut_(k, val) {
+  try {
+    const txt = JSON.stringify(val, function (kk, v) { const o = this[kk]; return Object.prototype.toString.call(o) === '[object Date]' ? { $d: o.getTime() } : v; });
+    if (txt.length > 900000) return;
+    const c = CacheService.getScriptCache(), n = Math.ceil(txt.length / 90000) || 1;
+    for (let i = 0; i < n; i++) c.put(k + '#' + i, txt.slice(i * 90000, (i + 1) * 90000), 600);
+    c.put(k, String(n), 600);
+  } catch (e) { }
 }
 
 function aba_(nome) {
@@ -343,9 +395,18 @@ function aba_(nome) {
   return sh;
 }
 
-function linhas_(sh, ncols) {
-  const n = sh.getLastRow();
-  return n < 2 ? [] : sh.getRange(2, 1, n - 1, ncols).getValues();
+function linhas_(sh, ncols) { return lerAba_(sh.getName(), ncols, () => sh); }
+/** Como linhas_, mas só abre a planilha se o conteúdo não estiver em memória/cache. abrir() devolve a aba. */
+function lerAba_(nome, ncols, abrir) {
+  const ler = () => { const sh = abrir(), n = sh.getLastRow(); return n < 2 ? [] : sh.getRange(2, 1, n - 1, ncols).getValues(); };
+  if (FRESCO_) return ler();
+  const k = nome + ':' + ncols;
+  if (MEMO_[k]) return MEMO_[k].map(r => r.slice());
+  const ck = 'LN:' + verDados_() + ':' + k;
+  let v = cacheGet_(ck);
+  if (!v) { v = ler(); cachePut_(ck, v); }
+  MEMO_[k] = v;
+  return v.map(r => r.slice());
 }
 
 function novoId_(prefixo) {
@@ -374,7 +435,7 @@ function simNao_(v) {
 
 /** Lê todas as tabelas como objetos. */
 function lerBase_() {
-  const ler = (tab) => linhas_(aba_(ABA[tab]), COLS[tab].length).map((r, i) => {
+  const ler = (tab) => lerAba_(ABA[tab], COLS[tab].length, () => aba_(ABA[tab])).map((r, i) => {
     const o = { row: i + 2 };
     CAMPOS[tab].forEach((k, j) => { o[k] = r[j]; });
     return o;
@@ -563,7 +624,9 @@ function diaDoFixo_(f, chave) {
 function comLock_(fn) {
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
-  try { return fn(); } finally { lock.releaseLock(); }
+  SP_MEMO_ = null; VER_DADOS_ = null; MEMO_ = {};   // dentro da trava: tudo fresco
+  FRESCO_++;
+  try { return fn(); } finally { FRESCO_--; dadosMudaram_(); lock.releaseLock(); }
 }
 
 function log_(quem, origem, acao, tabela, id, desc, detalhe) {
@@ -576,6 +639,8 @@ function linhaDe_(tab, o) { return CAMPOS[tab].map(k => (o[k] == null ? '' : o[k
 
 /** Insere ou atualiza uma linha pela 1ª coluna (ID ou nome). */
 function gravar_(tab, o, chaveCol) {
+  FRESCO_++;
+  try {
   const sh = aba_(ABA[tab]);
   const ncol = COLS[tab].length;
   const k = chaveCol || CAMPOS[tab][0];
@@ -588,15 +653,19 @@ function gravar_(tab, o, chaveCol) {
   if (row > 0) sh.getRange(row, 1, 1, ncol).setValues([linhaDe_(tab, o)]);
   else sh.getRange(sh.getLastRow() + 1, 1, 1, ncol).setValues([linhaDe_(tab, o)]);
   return row > 0 ? 'editado' : 'criado';
+  } finally { FRESCO_--; dadosMudaram_(); }
 }
 
 function apagarLinha_(tab, valorChave) {
+  FRESCO_++;
+  try {
   const sh = aba_(ABA[tab]);
   const atual = linhas_(sh, 1);
   for (let i = atual.length - 1; i >= 0; i--) {
     if (norm_(atual[i][0]) === norm_(valorChave)) { sh.deleteRow(i + 2); return true; }
   }
   return false;
+  } finally { FRESCO_--; dadosMudaram_(); }
 }
 
 /** Normaliza o que vem do app/bot para gravar em Lançamentos. */
@@ -711,14 +780,14 @@ function marcarVarios_(ids, quem, origem) {
 /* ------------------------------------------------------------------ geração dos fixos */
 
 function geradosDe_(chave) {
-  try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('GER_' + chave) || '[]'); }
+  try { return JSON.parse(SP_().getProperty('GER_' + chave) || '[]'); }
   catch (e) { return []; }
 }
 
 function marcarGerado_(chave, ids) {
   const atual = geradosDe_(chave);
   ids.forEach(id => { if (atual.indexOf(id) < 0) atual.push(id); });
-  PropertiesService.getScriptProperties().setProperty('GER_' + chave, JSON.stringify(atual));
+  SP_().setProperty('GER_' + chave, JSON.stringify(atual));
 }
 
 /**
@@ -727,6 +796,9 @@ function marcarGerado_(chave, ids) {
  */
 function garantirMes_(chave, quem) {
   garantirColunas_();
+  // caminho rápido (quase sempre): nenhum fixo ativo falta gerar neste mês → nem trava nem relê a planilha
+  const feitos0 = geradosDe_(chave);
+  if (!lerBase_().fixos.some(f => f.ativo && feitos0.indexOf(f.id) < 0 && parcelaNoMes_(f, chave))) return 0;
   return comLock_(() => {
     const base = lerBase_(), feitos = geradosDe_(chave), agora = new Date();
     const novos = [], ids = [];
@@ -815,7 +887,7 @@ function configurarDiaria_(id, preco, quem, origem) {
 
 /** Planilhas criadas antes das diárias: cria os cabeçalhos das colunas novas (uma vez). */
 function garantirColunas_() {
-  const sp = PropertiesService.getScriptProperties(), marca = 'lanc' + COLS.lanc.length + 'fixos' + COLS.fixos.length;
+  const sp = SP_(), marca = 'lanc' + COLS.lanc.length + 'fixos' + COLS.fixos.length;
   if (sp.getProperty('COLS_OK') === marca) return;
   ['lanc', 'fixos'].forEach(tab => {
     const sh = aba_(ABA[tab]), n = COLS[tab].length;
@@ -958,7 +1030,7 @@ function liberados_() {
   const lista = cfg_('ALLOWED_EMAILS').split(',').map(s => s.trim().toLowerCase()).filter(String);
   if (cfg_('PLANILHA_ID')) {
     try {
-      linhas_(aba_(ABA.pes), 2).forEach(r => String(r[1] || '').toLowerCase().split(/[,;\s]+/).filter(String).forEach(e => lista.push(e)));
+      lerAba_(ABA.pes, 2, () => aba_(ABA.pes)).forEach(r => String(r[1] || '').toLowerCase().split(/[,;\s]+/).filter(String).forEach(e => lista.push(e)));
     } catch (e) { /* sem acesso à planilha = sem acesso ao app */ }
   }
   return lista;
@@ -1109,8 +1181,9 @@ function chaveValida_(chave, p) {
 }
 
 /** Tudo o que a tela precisa para um mês (gera os fixos do mês atual e do próximo). */
-function apiDados(chave) {
+function apiDados(chave, op) {
   const email = exigirApp_();
+  if (op && op.fresco) dadosMudaram_();   // "Atualizar dados": relê a planilha (pega edições feitas direto nela)
   const hoje = mesAtual_();
   garantirMes_(hoje, email);
   garantirMes_(proximoMes_(hoje), email);
@@ -1184,7 +1257,7 @@ function dadosMes_(chave, email) {
     temSenha: senhaAtiva_(),
     temAgente: !!cfg_('GEMINI_API_KEY'),
     disparos: (function () { try { return JSON.parse(propsUsuario_().getProperty('ATK_LOG') || '[]'); } catch (e) { return []; } })(),
-    chavesErradas: (function () { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('ATK_INVALIDA') || '[]'); } catch (e) { return []; } })(),
+    chavesErradas: (function () { try { return JSON.parse(SP_().getProperty('ATK_INVALIDA') || '[]'); } catch (e) { return []; } })(),
     lembretes: lembretesTela_(),
     disparosUlt: (function () { try { return JSON.parse(propsUsuario_().getProperty('ATK_ULT') || '{}'); } catch (e) { return {}; } })(),
     fixos: base.fixos.map(f => ({
@@ -1192,7 +1265,7 @@ function dadosMes_(chave, email) {
       cx: f.cx, inicio: f.inicio, parcelas: f.parcelas, ativo: f.ativo, parcelaAtual: parcelaNoMes_(f, chave), diaria: f.diaria
     })).sort((a, b) => (b.ativo - a.ativo) || a.dia - b.dia),
     pagamentos: Object.keys(pags).sort((a, b) => pags[b] - pags[a]),
-    planilhaUrl: ss_().getUrl(),
+    planilhaUrl: 'https://docs.google.com/spreadsheets/d/' + cfg_('PLANILHA_ID') + '/edit',
     appUrl: urlDoApp_(),
     versao: versaoApp_(),
     dono: ehDono_(email)
@@ -1223,7 +1296,7 @@ function dividirCompra_(o, email, soValidar) {
 function avisarPagamento_(l, email) {
   try {
     const base = lerBase_(), nomes = nomesPorEmail_(base), quem = nomes[email] || email;
-    const sp = PropertiesService.getScriptProperties();
+    const sp = SP_();
     base.pes.forEach(p => {
       if (p.emails.indexOf(email) >= 0) return;
       const alvo = p.emails.filter(e => { try { return JSON.parse(sp.getProperty('U:' + e + ':PREFS') || '{}').avisar === true; } catch (x) { return false; } })[0];
@@ -1466,7 +1539,7 @@ function chaveUsuario_() {
 
 /** Propriedades por usuário. O script roda como o dono, então as do Google seriam de todos: separa por e-mail. */
 function propsUsuario_() {
-  const sp = PropertiesService.getScriptProperties(), pre = 'U:' + chaveUsuario_() + ':';
+  const sp = SP_(), pre = 'U:' + chaveUsuario_() + ':';
   return {
     getProperty: k => sp.getProperty(pre + k),
     setProperty: (k, v) => sp.setProperty(pre + k, v),
@@ -1516,7 +1589,7 @@ function entrarComCodigo_(email, codigo) {
 
 function novaSessao_(email, desbloqueia) {
   const token = aleatorio_(), id = hashHex_(token).slice(0, 32);
-  PropertiesService.getScriptProperties().setProperty('SES_' + id, JSON.stringify({ e: email, x: Date.now() + SESSAO_DIAS * 864e5 }));
+  SP_().setProperty('SES_' + id, JSON.stringify({ e: email, x: Date.now() + SESSAO_DIAS * 864e5 }));
   if (desbloqueia) CacheService.getScriptCache().put('lk_' + id, '1', PIN_MINUTOS * 60);
   return { token: token, email: email };
 }
@@ -1550,7 +1623,7 @@ function entrarComSenha_(email, senha) {
   const c = CacheService.getScriptCache(), ke = 'se_' + hashHex_(email).slice(0, 24);
   const erros = +(c.get(ke) || 0);
   if (erros >= 5) throw new Error('Muitas tentativas. Espere 15 minutos ou entre com o código por e-mail.');
-  const sp = PropertiesService.getScriptProperties();
+  const sp = SP_();
   const h = sp.getProperty('U:' + email + ':SENHA_HASH'), sal = sp.getProperty('U:' + email + ':SENHA_SAL') || '';
   if (!h || !autorizado_(email) || hashSenha_(String(senha || ''), sal) !== h) {
     c.put(ke, String(erros + 1), 900);
@@ -1563,7 +1636,7 @@ function entrarComSenha_(email, senha) {
 /** Valida o token; renova quando falta menos da metade do prazo. */
 function sessao_(token) {
   if (!token) throw new Error('SESSAO_INVALIDA');
-  const id = hashHex_(token).slice(0, 32), sp = PropertiesService.getScriptProperties();
+  const id = hashHex_(token).slice(0, 32), sp = SP_();
   const s = JSON.parse(sp.getProperty('SES_' + id) || 'null');
   if (!s || s.x < Date.now()) { if (s) sp.deleteProperty('SES_' + id); throw new Error('SESSAO_INVALIDA'); }
   if (!autorizado_(s.e)) { sp.deleteProperty('SES_' + id); throw new Error('SESSAO_INVALIDA'); }
@@ -1576,7 +1649,7 @@ function sessao_(token) {
 
 function apiSair() {
   exigirAcesso_();
-  if (SESSAO_API_) PropertiesService.getScriptProperties().deleteProperty('SES_' + SESSAO_API_);
+  if (SESSAO_API_) SP_().deleteProperty('SES_' + SESSAO_API_);
   return true;
 }
 
@@ -1619,9 +1692,9 @@ function apiAtalhoChave(tipo) {
   exigirApp_();
   const slot = tipo === 'siri' || tipo === 'widget' ? 'ATK_' + tipo.toUpperCase() : 'ATK';
   const antiga = propsUsuario_().getProperty(slot);
-  if (antiga) PropertiesService.getScriptProperties().deleteProperty('ATK_' + antiga);
+  if (antiga) SP_().deleteProperty('ATK_' + antiga);
   const chave = (slot === 'ATK' ? 'ap_' : slot === 'ATK_SIRI' ? 'sr_' : 'wd_') + aleatorio_().slice(0, 40), h = hashHex_(chave).slice(0, 32);
-  PropertiesService.getScriptProperties().setProperty('ATK_' + h, chaveUsuario_());
+  SP_().setProperty('ATK_' + h, chaveUsuario_());
   propsUsuario_().setProperty(slot, h);
   return { chave: chave };
 }
@@ -1630,7 +1703,7 @@ function chavesExtras_() { const p = propsUsuario_(); return { siri: !!p.getProp
 function apiAtalhoRemover() {
   exigirAcesso_();
   const h = propsUsuario_().getProperty('ATK');
-  if (h) { PropertiesService.getScriptProperties().deleteProperty('ATK_' + h); propsUsuario_().deleteProperty('ATK'); }
+  if (h) { SP_().deleteProperty('ATK_' + h); propsUsuario_().deleteProperty('ATK'); }
   return true;
 }
 
@@ -1648,7 +1721,7 @@ function nomeLoja_(s) {
 
 function comChaveAtalho_(req, fn) {
   const h = hashHex_(String(req.chave || '')).slice(0, 32);
-  const email = PropertiesService.getScriptProperties().getProperty('ATK_' + h);
+  const email = SP_().getProperty('ATK_' + h);
   if (!email || !autorizado_(email)) throw new Error('Chave do atalho inválida. Gere outra em Mais › Apple Pay e Siri.');
   EMAIL_API_ = email;
   return fn(email);
@@ -1656,7 +1729,7 @@ function comChaveAtalho_(req, fn) {
 
 function lancarAtalho_(req) {
   const h = hashHex_(String(req.chave || '')).slice(0, 32);
-  const email = PropertiesService.getScriptProperties().getProperty('ATK_' + h);
+  const email = SP_().getProperty('ATK_' + h);
   if (!email || !autorizado_(email)) { chaveErrada_(req); throw new Error('Chave do atalho inválida. Copie a chave do atalho do Apple Pay (começa com ap_) ou gere outra em Mais › Lançamento automático.'); }
   EMAIL_API_ = email;
   try {
@@ -1671,7 +1744,7 @@ function lancarAtalho_(req) {
 
 /** Chamada com chave errada não tem dono: guarda as 5 últimas (só o começo da chave) para a tela Situação avisar. */
 function chaveErrada_(req) {
-  const sp = PropertiesService.getScriptProperties();
+  const sp = SP_();
   let l = [];
   try { l = JSON.parse(sp.getProperty('ATK_INVALIDA') || '[]'); } catch (e) { }
   const ch = String(req.chave || '');
@@ -1827,7 +1900,7 @@ function lancarAtalhoValido_(req, email) {
 
 function setup() {
   exigirAcesso_();
-  const props = PropertiesService.getScriptProperties();
+  const props = SP_();
   let id = props.getProperty('PLANILHA_ID'), ss;
   if (id) ss = SpreadsheetApp.openById(id);
   else {
@@ -2047,7 +2120,7 @@ function abaAcertos_() {
 }
 
 function lerAcertos_() {
-  return linhas_(abaAcertos_(), COLS_ACERTOS.length).map((r, i) => ({
+  return lerAba_(ABA_ACERTOS, COLS_ACERTOS.length, abaAcertos_).map((r, i) => ({
     row: i + 2, id: String(r[0]), data: paraData_(r[1]), de: String(r[2]), para: String(r[3]), desc: String(r[4]),
     valor: num_(r[5]), pago: statusNorm_(r[6]) === 'pago', por: String(r[7]), em: paraData_(r[8])
   })).filter(a => a.id && a.valor);
@@ -2128,7 +2201,7 @@ function abaContas_() {
 }
 
 function lerContas_() {
-  return linhas_(abaContas_(), COLS_CONTAS.length).map((r, i) => ({
+  return lerAba_(ABA_CONTAS, COLS_CONTAS.length, abaContas_).map((r, i) => ({
     row: i + 2, nome: String(r[0]).trim(), tipo: TIPOS_CONTA.indexOf(String(r[1])) >= 0 ? String(r[1]) : 'Conta corrente',
     icone: String(r[2] || ''), cor: String(r[3] || '#4f46e5'), inicial: num_(r[4]),
     fechamento: Math.min(31, Math.max(0, parseInt(r[5], 10) || 0)), vencimento: Math.min(31, Math.max(0, parseInt(r[6], 10) || 0)),
@@ -2282,7 +2355,7 @@ function alertas_(base) {
 /** Gatilho diário (8h). Também pode ser rodado pelo editor para testar. */
 function alertasDiarios() {
   exigirAcesso_();
-  const base = lerBase_(), sp = PropertiesService.getScriptProperties(), mes = mesAtual_();
+  const base = lerBase_(), sp = SP_(), mes = mesAtual_();
   const lista = alertas_(base).filter(a => a.nivel !== 'info');
   if (!lista.length) return 0;
   let enviados = 0;
@@ -2314,7 +2387,7 @@ function alertasDiarios() {
 
 /** Instala o gatilho diário uma única vez (chamado ao abrir o app; não precisa rodar nada no editor). */
 function garantirGatilhoAlertas_() {
-  const sp = PropertiesService.getScriptProperties();
+  const sp = SP_();
   if (sp.getProperty('GATILHO_ALERTAS') === 'ok') return;
   try {
     const tem = ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'alertasDiarios');
@@ -2466,7 +2539,7 @@ const AG_MAX_PASSOS = 8;
 function geminiModelo_() {
   const fixo = cfg_('GEMINI_MODEL');
   if (fixo) return fixo;
-  const sp = PropertiesService.getScriptProperties(), c = CacheService.getScriptCache();
+  const sp = SP_(), c = CacheService.getScriptCache();
   const salvo = c.get('GEM_MODELO') || sp.getProperty('GEM_MODELO_AUTO');
   if (salvo && c.get('GEM_MODELO')) return salvo;
   try {
@@ -2492,7 +2565,7 @@ function geminiGerar_(corpo) {
     payload: JSON.stringify(corpo), muteHttpExceptions: true
   });
   const cod = r.getResponseCode(), txt = r.getContentText();
-  if (cod === 404) { PropertiesService.getScriptProperties().deleteProperty('GEM_MODELO_AUTO'); CacheService.getScriptCache().remove('GEM_MODELO'); }
+  if (cod === 404) { SP_().deleteProperty('GEM_MODELO_AUTO'); CacheService.getScriptCache().remove('GEM_MODELO'); }
   if (cod === 429) throw new Error('O Gemini pediu uma pausa (limite do plano gratuito). Tente de novo em 1 minuto.');
   if (cod === 400 && /API key not valid|API_KEY_INVALID/i.test(txt)) throw new Error('Chave do Gemini inválida. Cadastre de novo em Mais › Assistente.');
   if (cod >= 300) throw new Error('Gemini ' + cod + ': ' + txt.slice(0, 180));
@@ -2731,7 +2804,7 @@ function apiAgenteChave(chave) {
   if (!/^[A-Za-z0-9_.\-]{20,}$/.test(chave)) throw new Error('Isso não parece uma chave do Gemini (começa com "AIza…" ou "AQ.…").');
   const r = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1', { headers: { 'x-goog-api-key': chave }, muteHttpExceptions: true });
   if (r.getResponseCode() !== 200) throw new Error('O Google recusou a chave (' + r.getResponseCode() + '). Confira e cole de novo.');
-  const sp = PropertiesService.getScriptProperties();
+  const sp = SP_();
   sp.setProperty('GEMINI_API_KEY', chave); sp.deleteProperty('GEM_MODELO_AUTO'); CacheService.getScriptCache().remove('GEM_MODELO');
   return { ok: true, modelo: geminiModelo_() };
 }
@@ -2739,7 +2812,7 @@ function apiAgenteChave(chave) {
 /** Siri / Atalhos: { acao: 'agente', chave: <chave do atalho>, texto } -> resposta para a Siri falar. */
 function agenteAtalho_(req) {
   const h = hashHex_(String(req.chave || '')).slice(0, 32);
-  const email = PropertiesService.getScriptProperties().getProperty('ATK_' + h);
+  const email = SP_().getProperty('ATK_' + h);
   if (!email || !autorizado_(email)) throw new Error('Chave do atalho inválida. Gere outra em Mais › Apple Pay.');
   EMAIL_API_ = email;
   const r = agente_([{ role: 'user', text: String(req.texto || '') }], email);

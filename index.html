@@ -361,7 +361,7 @@ nav .fab svg{width:28px;height:28px}
 <div class="sync" id="sync">Salvando…</div>
 
 <script src="config.js"></script>
-<script>window.VERSAO_WEB = '5c4435a · 29/12 20:11';</script>
+<script>window.VERSAO_WEB = '3e1d93d · 29/12 20:23';</script>
 <script src="api.js"></script>
 <script>
 /* ======================================================================= ícones */
@@ -937,7 +937,7 @@ function vMais() {
     '</div></section>';
   sec.sistema = '<section class="sec menu"><div class="card list">' +
     '<a class="row" href="' + esc(d.planilhaUrl) + '" target="_blank" style="color:inherit;text-decoration:none">' + ic('sheet') + '<div class="nm"><div>Abrir a planilha</div><small>Tudo fica no Google Planilhas, editável</small></div></a>' +
-    '<div class="row" data-reload="1">' + ic('refresh') + '<div class="nm"><div>Atualizar dados</div><small>Recarrega da planilha</small></div></div>' +
+    '<div class="row" data-reload="1">' + ic('refresh') + '<div class="nm"><div>Atualizar dados</div><small>Relê a planilha (use depois de editar direto nela)</small></div></div>' +
     (d.dono ? '<div class="row" data-publicar="1">' + ic('up') + '<div class="nm"><div>Publicar atualização do servidor</div><small>Coloca o código mais novo do Apps Script no ar</small></div></div>' : '') +
     (window.PWA ? '<div class="row" data-atualizarweb="1">' + ic('refresh') + '<div class="nm"><div>Verificar atualização do app</div><small>App ' + esc(PWA.versao) + ' · servidor ' + esc(d.versao) + '</small></div></div>'
       : '<div class="row" data-recarregar="1">' + ic('repeat') + '<div class="nm"><div>Recarregar o app</div><small>Versão rodando: ' + esc(d.versao) + '</small></div></div>') + '</div>' +
@@ -1697,6 +1697,16 @@ function salvar(k) {
   if (k === 'lanc' && o.dividir && !o.dividir.com) return toast('Escolha com quem dividir', true);
   const msg = { lanc: o.dividir ? 'Lançado e dividido ✓ (veja em Acertos)' : o.id ? 'Salvo ✓' : 'Lançamento adicionado ✓', fixo: 'Fixo salvo ✓', cat: 'Categoria salva ✓', cx: 'Caixinha salva ✓', pes: o.email ? 'Salvo e planilha compartilhada ✓' : 'Pessoa salva ✓' }[k];
   const novoConvite = k === 'pes' && o.email && !(S.d.pessoas.find(p => p.nome === o.antigo) || {}).email;
+  // lançamento simples: fecha e mostra na hora; o servidor confirma em segundo plano
+  if (k === 'lanc' && !o.dividir && !o.repetir && !o.parcelas) {
+    const antes = S.d.lancamentos.slice(), L = S.d.lancamentos;
+    const campos = { tipo: o.tipo, desc: o.desc || (o.cat || 'Lançamento'), cat: o.cat, valor: +o.valor, data: o.data, dia: +String(o.data || '').slice(8, 10), quem: o.quem, pag: o.pag, status: o.status || 'pago', cx: o.cx };
+    const i = o.id ? L.findIndex(x => x.id === o.id) : -1;
+    if (i >= 0) L[i] = Object.assign({}, L[i], campos);
+    else if (!o.id && String(o.data || '').slice(0, 7) === S.d.chave) L.unshift(Object.assign({ id: 'tmp' + Date.now(), grupo: o.tipo === 'Receita' ? 'receita' : 'avulso', provisorio: true }, campos));
+    fechar(); render(); toast(msg);
+    return call('apiSalvar', k, o, S.chave).then(aplicar, () => { S.d.lancamentos = antes; render(); formLanc(o); drawLanc(!o.id); });
+  }
   call('apiSalvar', k, o, S.chave).then(d => {
     fechar(); aplicar(d); toast(msg);
     if (novoConvite) { const p = d.pessoas.find(x => x.nome === o.nome); if (p) abrir('<h3>Pronto! 🎉<button data-close="1">×</button></h3><p style="margin:0 0 12px">' + esc(p.nome) + ' já tem acesso à planilha. Agora o app mostra o seletor <b>Todos · ' + d.pessoas.map(x => esc(x.nome)).join(' · ') + '</b> no topo, e o que cada um lança fica no nome de quem lançou.</p>' + conviteHtml(p)); }
@@ -1707,6 +1717,12 @@ function excluir(k) {
   const o = S.form.o, id = (k === 'lanc' || k === 'fixo') ? o.id : o.antigo;
   const txt = { lanc: 'Excluir este lançamento?', fixo: 'Excluir o fixo "' + o.desc + '"? Os lançamentos pendentes futuros dele também saem (os pagos ficam).', cat: 'Excluir a categoria? Os lançamentos mantêm o nome.', cx: 'Excluir a caixinha? Os lançamentos mantêm o nome.', pes: 'Remover esta pessoa do app?' }[k];
   if (!confirm(txt)) return;
+  if (k === 'lanc') {   // some na hora; volta se o servidor recusar
+    const antes = S.d.lancamentos.slice();
+    S.d.lancamentos = S.d.lancamentos.filter(x => x.id !== id);
+    fechar(); render(); toast('Excluído');
+    return call('apiExcluir', k, id, S.chave).then(aplicar, () => { S.d.lancamentos = antes; render(); });
+  }
   call('apiExcluir', k, id, S.chave).then(d => { fechar(); aplicar(d); toast('Excluído'); });
 }
 
@@ -1796,7 +1812,7 @@ document.addEventListener('click', e => {
     render(); return window.scrollTo(0, 0);
   }
   if (ds.f !== undefined && (t.classList.contains('chip') || t.closest('.gsum'))) { S.filtro = (ds.f === S.filtro && ds.f !== 'todas') ? 'todas' : ds.f; return render(); }
-  if (ds.edit) return formLanc(S.d.lancamentos.concat(S.d.proximos).find(l => l.id === ds.edit));
+  if (ds.edit) { if (/^tmp/.test(ds.edit)) return toast('Salvando… só um instante'); return formLanc(S.d.lancamentos.concat(S.d.proximos).find(l => l.id === ds.edit)); }
   if (ds.fixo) return formFixo(S.d.fixos.find(f => f.id === ds.fixo));
   if (ds.novofixo !== undefined) return formFixo(null, ds.novofixo && ds.novofixo !== '1' ? { quem: ds.novofixo } : null);
   if (ds.cat) { const c = S.d.categorias.find(x => x.nome === ds.cat); if (c) return formCat(c); S.tab = 'trans'; S.filtro = 'c:' + ds.cat; return render(); }
@@ -1888,7 +1904,7 @@ document.addEventListener('click', e => {
   if (ds.atualizarweb) return PWA.atualizar().then(r => toast(r === 'nova' ? 'Atualizando…' : 'Você já está na versão mais nova ✓'));
   if (ds.semfoto) { S.form.o.foto = ''; const pv = $('#fFotoPrev'); pv.style.backgroundImage = ''; pv.style.color = '#fff'; return; }
   if (ds.recarregar) return recarregarApp(S.d.appUrl);
-  if (ds.reload) return carregar(S.chave).then(() => toast('Atualizado ✓'));
+  if (ds.reload) return call('apiDados', S.chave || '', { fresco: true }).then(d => { aplicar(d); toast('Atualizado ✓'); });
   if (ds.close) return fechar();
   if (ds.save) return salvar(ds.save);
   if (ds.del) return excluir(ds.del);
