@@ -1184,6 +1184,7 @@ function dadosMes_(chave, email) {
     temSenha: senhaAtiva_(),
     temAgente: !!cfg_('GEMINI_API_KEY'),
     disparos: (function () { try { return JSON.parse(propsUsuario_().getProperty('ATK_LOG') || '[]'); } catch (e) { return []; } })(),
+    chavesErradas: (function () { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('ATK_INVALIDA') || '[]'); } catch (e) { return []; } })(),
     disparosUlt: (function () { try { return JSON.parse(propsUsuario_().getProperty('ATK_ULT') || '{}'); } catch (e) { return {}; } })(),
     fixos: base.fixos.map(f => ({
       id: f.id, tipo: f.tipo, desc: f.desc, cat: f.cat, valor: f.valor, dia: f.dia, util: f.util, quem: f.quem, pag: f.pag,
@@ -1655,7 +1656,7 @@ function comChaveAtalho_(req, fn) {
 function lancarAtalho_(req) {
   const h = hashHex_(String(req.chave || '')).slice(0, 32);
   const email = PropertiesService.getScriptProperties().getProperty('ATK_' + h);
-  if (!email || !autorizado_(email)) throw new Error('Chave do atalho inválida. Gere outra em Mais › Apple Pay.');
+  if (!email || !autorizado_(email)) { chaveErrada_(req); throw new Error('Chave do atalho inválida. Copie a chave do atalho do Apple Pay (começa com ap_) ou gere outra em Mais › Lançamento automático.'); }
   EMAIL_API_ = email;
   try {
     const r = lancarAtalhoValido_(req, email);
@@ -1665,6 +1666,16 @@ function lancarAtalho_(req) {
     registrarDisparo_(req, '⚠️ ' + String(e.message || e));
     throw e;
   }
+}
+
+/** Chamada com chave errada não tem dono: guarda as 5 últimas (só o começo da chave) para a tela Situação avisar. */
+function chaveErrada_(req) {
+  const sp = PropertiesService.getScriptProperties();
+  let l = [];
+  try { l = JSON.parse(sp.getProperty('ATK_INVALIDA') || '[]'); } catch (e) { }
+  const ch = String(req.chave || '');
+  l.unshift({ em: Utilities.formatDate(new Date(), tz_(), 'dd/MM HH:mm'), tipo: req.frase ? 'siri' : (req.texto || req.titulo || req.app) ? 'banco' : 'applepay', ini: ch ? ch.slice(0, 6) + '…' : '(vazia)', app: String(req.app || '').slice(0, 30) });
+  sp.setProperty('ATK_INVALIDA', JSON.stringify(l.slice(0, 5)));
 }
 
 /** Guarda os 10 últimos disparos do atalho (para conferir no app se a automação está chegando). */

@@ -357,7 +357,7 @@ nav .fab svg{width:28px;height:28px}
 <div class="sync" id="sync">Salvando…</div>
 
 <script src="config.js"></script>
-<script>window.VERSAO_WEB = '0f683a3 · 29/12 11:35';</script>
+<script>window.VERSAO_WEB = 'da1dfae · 29/12 16:27';</script>
 <script src="api.js"></script>
 <script>
 /* ======================================================================= ícones */
@@ -1122,6 +1122,10 @@ function atalhoHtml(chave) {
   const ds = (S.d && S.d.disparos) || [], ult = (S.d && S.d.disparosUlt) || {};
   const ultDe = t => ult[t] || (ds.find(x => (x.tipo || 'applepay') === t) || null);
   if (ab === 'status') {
+    const errs = (S.d.chavesErradas || []);
+    if (errs.length) h += '<div class="note" style="border-left:3px solid var(--desp)"><b style="color:var(--desp)">⚠️ Chamadas com chave errada</b> (não foram lançadas):<br>' +
+      errs.map(x => esc(x.em) + ' · ' + TIPO_DISP[x.tipo][0].trim() + (x.app ? ' (' + esc(x.app) + ')' : '') + ' · chave começa com <code>' + esc(x.ini) + '</code>').join('<br>') +
+      '<br>A chave certa começa com <code>ap_</code>: copie do atalho do Apple Pay (campo <b>chave</b>) e cole no atalho do banco.</div>';
     h += '<div class="note">Toda vez que uma automação do iPhone chama o app, fica registrado aqui, <b>mesmo quando dá erro ou é ignorado</b>. Se um pagamento ou Pix não aparece aqui, a automação nem rodou no iPhone.</div>';
     h += '<div class="card list">' + ['applepay', 'banco'].map(t => {
       const u = ultDe(t), nv = u ? nivelDisp(u.r) : '';
