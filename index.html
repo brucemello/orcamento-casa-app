@@ -357,7 +357,7 @@ nav .fab svg{width:28px;height:28px}
 <div class="sync" id="sync">Salvando…</div>
 
 <script src="config.js"></script>
-<script>window.VERSAO_WEB = 'da1dfae · 29/12 16:27';</script>
+<script>window.VERSAO_WEB = '97990ca · 29/12 16:39';</script>
 <script src="api.js"></script>
 <script>
 /* ======================================================================= ícones */
@@ -874,6 +874,9 @@ function vMais() {
       '<button class="' + ((d.prefs.tema || 'indigo') === t[0] ? 'on' : '') + '" data-tema="' + t[0] + '" style="background:linear-gradient(160deg,' + t[1] + ')" aria-label="' + t[0] + '"></button>').join('') + '</div></div>' +
     '<div class="sw"><div><b>Incluir compras no cartão nos totais</b><small>Desligado: só a fatura conta (evita contar duas vezes)</small></div><button class="tog' + (d.prefs.comCartoes ? ' on' : '') + '" data-pref="comCartoes"></button></div>' +
     '<div class="sw"><div><b>Alertas por e-mail</b><small>Resumo às 8h: contas vencendo/atrasadas e limites de categoria (só o que é novo)</small></div><button class="tog' + (d.prefs.alertasEmail !== false ? ' on' : '') + '" data-pref="alertasEmail"></button></div>' +
+    (d.solo ? '' : '<div class="f" style="margin-top:12px"><label>Pix para outra pessoa da casa (pela notificação do banco)</label><div class="pills">' +
+      [['ignorar', 'Ignorar (é dinheiro da casa)'], ['despesa', 'Lançar como despesa']].map(x => '<button class="' + ((d.prefs.pixCasa || 'ignorar') === x[0] ? 'on' : '') + '" data-pixcasa="' + x[0] + '">' + x[1] + '</button>').join('') +
+      '</div><small style="color:var(--muted)">Pix para outra conta sua é sempre ignorado.</small></div>') +
     (d.solo ? '' : '<div class="sw"><div><b>Avisar por e-mail quando alguém pagar</b><small>Ex.: "Fulano pagou: Luz R$ 230"</small></div><button class="tog' + (d.prefs.avisar ? ' on' : '') + '" data-pref="avisar"></button></div>') +
     '<div class="sw"><div><b>Ver meses anteriores</b><small>Desligado: só o mês atual e os próximos</small></div><button class="tog' + (d.prefs.passado ? ' on' : '') + '" data-pref="passado"></button></div>' +
     (d.solo ? '' : '<div class="f" style="margin:10px 0 0"><label>Ao lançar, já marcar como de</label><div class="pills">' + pessoasTodas().map(p => '<button class="' + ((d.prefs.quemPadrao || d.eu.nome) === p.nome ? 'on' : '') + '" data-qpad="' + esc(p.nome) + '">' + esc(p.nome) + '</button>').join('') + '</div></div>') +
@@ -1470,7 +1473,7 @@ function marcar(id) {
 
 /* ======================================================================= eventos */
 document.addEventListener('click', e => {
-  const t = e.target.closest('button,[data-edit],[data-fixo],[data-cat],[data-cxedit],[data-pes],[data-catedit],[data-reload],[data-go],a[data-novo],a[data-novofixo],a[data-movcx],[data-pinset],[data-pinoff],[data-pinlock],[data-publicar],[data-recarregar],[data-bioon],[data-biooff],[data-sair],[data-atualizarweb],[data-atalho],[data-senha],[data-share],[data-compart],[data-tema],[data-acerto],[data-acertoedit],[data-salvaracerto],[data-delacerto],[data-div],[data-dia],[data-novovenc],[data-novolanc],a[data-pref],a[data-per],[data-contaver],[data-conta],[data-tipoconta],[data-salvarconta],[data-delconta],a[data-lancfat],[data-pagconta],[data-abrir],[data-importar],[data-impconta],[data-impinv],[data-impmarca],[data-impgravar],[data-dstep],[data-diacfg],[data-diaativar],[data-selmodo],[data-selav],[data-seltodas],[data-selpagar],[data-colarcomp],[data-agex],[data-agenv],[data-agmic],[data-aglimpar],[data-agchave],[data-compusar],[data-gastar],[data-siri],[data-widget],[data-atab],[data-afiltro]');
+  const t = e.target.closest('button,[data-edit],[data-fixo],[data-cat],[data-cxedit],[data-pes],[data-catedit],[data-reload],[data-go],a[data-novo],a[data-novofixo],a[data-movcx],[data-pinset],[data-pinoff],[data-pinlock],[data-publicar],[data-recarregar],[data-bioon],[data-biooff],[data-sair],[data-atualizarweb],[data-atalho],[data-senha],[data-share],[data-compart],[data-tema],[data-acerto],[data-acertoedit],[data-salvaracerto],[data-delacerto],[data-div],[data-dia],[data-novovenc],[data-novolanc],a[data-pref],a[data-per],[data-contaver],[data-conta],[data-tipoconta],[data-salvarconta],[data-delconta],a[data-lancfat],[data-pagconta],[data-abrir],[data-importar],[data-impconta],[data-impinv],[data-impmarca],[data-impgravar],[data-dstep],[data-diacfg],[data-diaativar],[data-selmodo],[data-selav],[data-seltodas],[data-selpagar],[data-colarcomp],[data-agex],[data-agenv],[data-agmic],[data-aglimpar],[data-agchave],[data-compusar],[data-gastar],[data-siri],[data-widget],[data-atab],[data-afiltro],[data-pixcasa]');
   if (!t) return;
   const ds = t.dataset;
   if (ds.pay) { e.stopPropagation(); return marcar(ds.pay); }
@@ -1559,6 +1562,7 @@ document.addEventListener('click', e => {
   }
   if (ds.dia) { S.diaSel = ds.dia; return render(); }
   if (ds.gastar) return formGastar();
+  if (ds.pixcasa) return call('apiPrefs', { pixCasa: ds.pixcasa }, S.chave).then(d => { aplicar(d); toast(ds.pixcasa === 'despesa' ? 'Pix para a casa agora vira despesa' : 'Pix para a casa será ignorado'); });
   if (ds.atab !== undefined) { S.atab = ds.atab; return abrir(atalhoHtml(S.chaveAtalho || '')); }
   if (ds.afiltro !== undefined) { S.afiltro = ds.afiltro; return abrir(atalhoHtml(S.chaveAtalho || '')); }
   if (ds.siri === 'ver') return abrir(siriHtml(''));

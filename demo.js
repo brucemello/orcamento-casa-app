@@ -1084,7 +1084,7 @@ function nomesPorEmail_(base) {
 
 /* ------------------------------------------------------------------ preferências (por usuário, valem em todos os aparelhos) */
 
-const PREFS_PADRAO = { passado: false, quem: '', quemPadrao: '', comCartoes: true, avisar: false, tema: 'indigo', alertasEmail: true };
+const PREFS_PADRAO = { passado: false, quem: '', quemPadrao: '', comCartoes: true, avisar: false, tema: 'indigo', alertasEmail: true, pixCasa: 'ignorar' };
 const PREFS_BOOL = ['passado', 'comCartoes', 'avisar', 'alertasEmail'];
 
 function prefs_() {
@@ -1685,8 +1685,8 @@ function registrarDisparo_(req, resultado) {
   let l = [], ult = {};
   try { l = JSON.parse(p.getProperty('ATK_LOG') || '[]'); } catch (e) { }
   try { ult = JSON.parse(p.getProperty('ATK_ULT') || '{}'); } catch (e) { }
-  const txt = [req.titulo, req.texto].filter(Boolean).join(' · ').replace(/\s+/g, ' ');
-  l.unshift({ em: em, tipo: tipo, app: String(req.app || req.cartao || '').slice(0, 30), loja: String(req.loja || req.frase || (txt ? '“' + txt.slice(0, 90) + '”' : '')).slice(0, 100), valor: String(req.valor == null ? '' : req.valor).slice(0, 20), r: String(resultado).slice(0, 100) });
+  const txt = req._original || [req.titulo, req.texto].filter(Boolean).join(' · ').replace(/\s+/g, ' ');
+  l.unshift({ em: em, tipo: tipo, app: String(req.app || req.cartao || '').slice(0, 30), loja: String(tipo === 'banco' && txt ? '“' + txt.slice(0, 120) + '”' : (req.loja || req.frase || '')).slice(0, 130), valor: String(req.valor == null ? '' : req.valor).slice(0, 20), r: String(resultado).slice(0, 100) });
   ult[tipo] = { em: em, r: String(resultado).slice(0, 100) };
   p.setProperty('ATK_LOG', JSON.stringify(l.slice(0, 30)));
   p.setProperty('ATK_ULT', JSON.stringify(ult));
@@ -1749,7 +1749,9 @@ function lancarPix_(pix, req, email) {
   const nome = pix.nome ? nomeLoja_(pix.nome) : '';
   // transferência entre vocês (ou entre as suas contas): nome de alguém da aba Pessoas
   const primeiro = norm_(nome).split(' ')[0];
-  if (primeiro && base.pes.some(p => norm_(p.nome).split(' ')[0] === primeiro)) return { ok: true, msg: 'Ignorado (Pix entre vocês: ' + nome + ')' };
+  const daCasa = primeiro ? base.pes.find(p => norm_(p.nome).split(' ')[0] === primeiro) : null;
+  // para você mesmo (outra conta sua): sempre ignora. Para outra pessoa da casa: depende da preferência.
+  if (daCasa && (daCasa === eu || prefs_().pixCasa !== 'despesa')) return { ok: true, msg: 'Ignorado (' + (daCasa === eu ? 'Pix entre suas contas' : 'Pix entre vocês') + ': ' + nome + ')' };
   const entrou = pix.pix === 'entrou';
   const c = CacheService.getScriptCache(), kd = 'atk_' + hashHex_(email + ':' + (entrou ? 'rec:' : '') + valor).slice(0, 24);
   const desc = entrou ? 'Pix de ' + (nome || 'alguém') : 'Pix para ' + (nome || 'alguém');
@@ -1783,6 +1785,7 @@ function lancarAtalhoValido_(req, email) {
   if (!req.valor && !req.texto) { const tx = textoDoAtalho_(req); if (tx) req.texto = tx; }
   if (req.texto && !req.valor) {
     const txt = String(req.titulo || '') + ' ' + String(req.texto);
+    req._original = [req.titulo, req.texto].filter(Boolean).join(' · ').replace(/\s+/g, ' ');
     const pix = lerPix_(txt);
     if (pix) return pix.ignorar ? { ok: true, msg: 'Ignorado (Pix agendado/devolvido)' } : lancarPix_(pix, req, email);
     const lido = lerNotificacao_(txt);
