@@ -163,6 +163,11 @@ const REGRAS_CAIXINHA = [
 /** Nome livre -> categoria padrão (ou '' se nada casar). */
 function categoriaPara_(nome, tipo) {
   const n = norm_(nome);
+  // regras que a pessoa ensinou ("sempre que for Auto Posto, Combustível") vêm antes das padrão
+  if (typeof regrasUsuario_ === 'function') {
+    const r = regrasUsuario_().filter(x => x.texto && n.indexOf(x.texto) >= 0).sort((a, b) => b.texto.length - a.texto.length)[0];
+    if (r && (!tipo || (tipo === 'Receita') === (r.tipo === 'Receita'))) return r.cat;
+  }
   for (let i = 0; i < REGRAS_CATEGORIA.length; i++) {
     if (REGRAS_CATEGORIA[i][0].test(n)) {
       const cat = REGRAS_CATEGORIA[i][1];
@@ -1512,7 +1517,7 @@ function rotear_(req) {
     apiPinStatus: apiPinStatus, apiPinEntrar: apiPinEntrar, apiPinDefinir: apiPinDefinir, apiPinBloquear: apiPinBloquear,
     apiBioRegistrar: apiBioRegistrar, apiBioEntrar: apiBioEntrar, apiBioRemover: apiBioRemover,
     apiPublicar: apiPublicar, apiSair: apiSair, apiAtalhoChave: apiAtalhoChave, apiAtalhoRemover: apiAtalhoRemover,
-    apiSenhaDefinir: apiSenhaDefinir, apiAcerto: apiAcerto, apiConta: apiConta, apiImportar: apiImportar, apiDuplicados: apiDuplicados, apiDiarias: apiDiarias, apiDiariaConfig: apiDiariaConfig, apiMarcarVarios: apiMarcarVarios, apiLerComprovante: apiLerComprovante, apiAgente: apiAgente, apiAgenteChave: apiAgenteChave, apiFrase: apiFrase, apiLembrete: apiLembrete
+    apiSenhaDefinir: apiSenhaDefinir, apiAcerto: apiAcerto, apiConta: apiConta, apiImportar: apiImportar, apiDuplicados: apiDuplicados, apiLote: apiLote, apiDiarias: apiDiarias, apiDiariaConfig: apiDiariaConfig, apiMarcarVarios: apiMarcarVarios, apiLerComprovante: apiLerComprovante, apiAgente: apiAgente, apiAgenteChave: apiAgenteChave, apiFrase: apiFrase, apiLembrete: apiLembrete
   };
   const fn = ACOES_[req.acao];
   if (!fn) throw new Error('Ação inválida');
@@ -2664,6 +2669,14 @@ const AG_FERRAMENTAS = [
       tipo: { type: 'STRING', enum: ['Despesa', 'Receita', 'Guardar'] }, descricao: { type: 'STRING' }, valor: { type: 'NUMBER' },
       dia: { type: 'INTEGER' }, pagamento: { type: 'STRING' }, quem: { type: 'STRING' }, categoria: { type: 'STRING' },
       parcelas: { type: 'INTEGER' }, inicio: { type: 'STRING', description: 'yyyy-mm (padrão: mês atual)' } } } },
+  { name: 'categoria_em_lote', description: 'Muda a categoria de VÁRIOS lançamentos de uma vez, pelo nome (ex.: todos que têm "auto posto" → Combustível). Use lembrar=true quando a pessoa disser "sempre"/"daqui pra frente".',
+    parameters: { type: 'OBJECT', required: ['categoria'], properties: {
+      categoria: { type: 'STRING', description: 'nome exato de uma categoria existente' },
+      texto: { type: 'STRING', description: 'parte da descrição para achar os lançamentos, ex.: auto posto, uber, ifood' },
+      ids: { type: 'ARRAY', items: { type: 'STRING' }, description: 'ou os ids exatos' },
+      categoria_atual: { type: 'STRING', description: 'opcional: só os que estão nesta categoria (ex.: Outros)' },
+      mes: { type: 'STRING', description: 'yyyy-mm, ou "todos" (padrão: todos os meses)' },
+      lembrar: { type: 'BOOLEAN', description: 'usar essa categoria automaticamente nos próximos lançamentos com esse texto' } } } },
   { name: 'resumo', description: 'Totais de um mês: receitas, despesas, pago, falta pagar, saldo, por pagamento (dia do salário).',
     parameters: { type: 'OBJECT', properties: { mes: { type: 'STRING', description: 'yyyy-mm (padrão: mês atual)' } } } },
   { name: 'desfazer', description: 'Desfaz a última alteração feita pelo assistente (ou as n últimas).',
@@ -2763,6 +2776,20 @@ function agExecutar_(nome, a, email) {
     agEmpilhar_({ k: 'fixo', id: id, desc: s(a.descricao) });
     return { r: { ok: true, id: id }, acao: '🔁 Fixo ' + a.descricao + ' ' + brl_(num_(a.valor)) + ' todo dia ' + a.dia, mudou: true };
   }
+  if (nome === 'categoria_em_lote') {
+    const t = norm_(a.texto || ''), mes = a.mes && a.mes !== 'todos' ? chaveDe_(a.mes) : '', de = norm_(a.categoria_atual || '');
+    let ids = (a.ids || []).map(String);
+    if (!ids.length) {
+      if (!t && !de) return { r: { ok: false, erro: 'diga o texto (ex.: auto posto) ou a categoria atual' } };
+      ids = lerBase_().lanc.filter(l => (!t || norm_(l.desc).indexOf(t) >= 0) && (!mes || l.chave === mes) && (!de || norm_(l.cat) === de)).map(l => l.id);
+    }
+    if (!ids.length) return { r: { ok: false, erro: 'nenhum lançamento encontrado com esse texto' } };
+    const r = mudarCategoriaLote_(ids, a.categoria, email);
+    if (a.lembrar && t) lembrarRegra_(t, r.cat, r.tipo);
+    if (r.feitos.length) agEmpilhar_({ k: 'lote', itens: r.feitos.map(x => ({ id: x.id, cat: x.antes })), cat: r.cat });
+    return { r: { ok: true, alterados: r.feitos.length, ja_estavam: ids.length - r.feitos.length, lembrar: !!a.lembrar },
+      acao: '🏷️ ' + r.feitos.length + ' lançamento(s) → ' + r.cat + (a.lembrar && t ? ' (e os próximos com "' + a.texto + '")' : ''), mudou: r.feitos.length > 0 };
+  }
   if (nome === 'desfazer') {
     const n = Math.max(1, Math.min(15, parseInt(a.n, 10) || 1)), feitos = [];
     for (let i = 0; i < n; i++) {
@@ -2770,6 +2797,11 @@ function agExecutar_(nome, a, email) {
       propsUsuario_().setProperty('AG_DESFAZER', JSON.stringify(p));
       if (it.k === 'criar') { try { excluirLanc_(it.id, email, 'assistente (desfazer)'); } catch (e) { } feitos.push('lançamento ' + it.desc + ' removido'); }
       else if (it.k === 'fixo') { try { excluirFixo_(it.id, email); } catch (e) { } feitos.push('fixo ' + it.desc + ' removido'); }
+      else if (it.k === 'lote') {
+        const porCat = {}; it.itens.forEach(x => { (porCat[x.cat] = porCat[x.cat] || []).push(x.id); });
+        Object.keys(porCat).forEach(c => { try { if (c) mudarCategoriaLote_(porCat[c], c, email); } catch (e) { } });
+        feitos.push(it.itens.length + ' lançamento(s) voltaram da categoria ' + it.cat);
+      }
       else { salvarLanc_(it.antes, email, 'assistente (desfazer)'); feitos.push(it.antes.desc + ' voltou como estava'); }
     }
     return { r: { ok: true, desfeitos: feitos }, acao: feitos.length ? '↶ ' + feitos.join('; ') : 'Nada para desfazer', mudou: feitos.length > 0 };
@@ -2798,6 +2830,7 @@ function agInstrucoes_(email) {
     '- Se mais de uma conta combinar com o pedido e não der para saber qual, pergunte (mostre as opções com dia e valor). Se só uma combinar, faça.',
     '- Para excluir: primeiro pergunte confirmando nome e valor; só chame excluir com confirmado=true depois do "sim".',
     '- Depois de agir, diga o que fez com valores (ex.: "✅ Luz R$ 230,00 paga, Pix para Ana."). Se pedirem para desfazer, use desfazer.',
+    '- "muda/coloca todos os X na categoria Y" → categoria_em_lote com texto=X (todos os meses). "sempre"/"daqui pra frente" → lembrar=true. Diga quantos mudou.',
     '- Perguntas ("quanto falta pagar?", "quanto sobra do dia 16?") → use resumo/buscar e responda com números.',
     'Pessoas: ' + base.pes.map(p => p.nome).join(', ') + ' (despesa conjunta = "Casa"). Quem está falando: ' + (eu ? eu.nome : email) + '.',
     'Formas de pagamento já usadas: ' + Object.keys(pags).sort((a, b) => pags[b] - pags[a]).slice(0, 15).join(', ') + '.',
@@ -3047,6 +3080,67 @@ function apiLembrete(acao, id, chave) {
   }
   gravarLembretes_(l);
   return dadosMes_(chaveValida_(chave, prefs_()), email);
+}
+
+// ---- src/app/Lote.js
+/**
+ * Lote.js — mudar a categoria de vários lançamentos de uma vez (pela seleção ou pelo assistente)
+ * e regras de categoria ensinadas pela pessoa (usadas nos próximos lançamentos automáticos e importações).
+ */
+function regrasUsuario_() {
+  try { return JSON.parse(SP_().getProperty('REGRAS_CAT') || '[]'); } catch (e) { return []; }
+}
+function lembrarRegra_(texto, cat, tipo) {
+  const t = norm_(texto).trim(); if (t.length < 3) return;
+  const l = regrasUsuario_().filter(x => x.texto !== t);
+  l.unshift({ texto: t, cat: cat, tipo: tipo || TIPO.desp });
+  SP_().setProperty('REGRAS_CAT', JSON.stringify(l.slice(0, 200)));
+}
+
+/** Troca a categoria dos ids. Devolve [{ id, desc, antes }] (para desfazer). */
+function mudarCategoriaLote_(ids, cat, email) {
+  cat = String(cat || '').trim();
+  const base0 = lerBase_();
+  const c = base0.cat.find(x => norm_(x.nome) === norm_(cat));
+  if (!c) throw new Error('Categoria "' + cat + '" não existe. Crie em Mais › Categorias.');
+  const alvo = {}; (ids || []).forEach(id => { alvo[String(id)] = 1; });
+  const feitos = [];
+  comLock_(() => {
+    const sh = aba_(ABA.lanc), col = CAMPOS.lanc.indexOf('cat') + 1;
+    lerBase_().lanc.filter(l => alvo[l.id] && l.cat !== c.nome).forEach(l => {
+      sh.getRange(l.row, col).setValue(c.nome);
+      feitos.push({ id: l.id, desc: l.desc, antes: l.cat });
+    });
+    if (feitos.length) log_(email, 'app', 'editado', 'Lançamentos', '', 'categoria em lote', feitos.length + ' → ' + c.nome);
+  });
+  return { cat: c.nome, tipo: c.tipo, feitos: feitos };
+}
+
+/** App: acao 'cat' (ids, { cat, lembrar }) */
+function apiLote(acao, ids, op, chave) {
+  const email = exigirApp_();
+  op = op || {};
+  if (acao !== 'cat') throw new Error('Ação desconhecida.');
+  const r = mudarCategoriaLote_(ids, op.cat, email);
+  if (op.lembrar) {
+    // ensina a regra pelo começo comum das descrições (ex.: "Pix para Auto Posto")
+    const descs = [...new Set(r.feitos.map(x => x.desc).concat(lerBase_().lanc.filter(l => (ids || []).indexOf(l.id) >= 0).map(l => l.desc)))];
+    const comum = prefixoComum_(descs);
+    if (comum) lembrarRegra_(comum, r.cat, r.tipo);
+  }
+  const d = dadosMes_(chaveValida_(chave, prefs_()), email);
+  d.alterados = r.feitos.length;
+  return d;
+}
+
+/** Maior começo em comum (palavras inteiras), sem "Pix para" sozinho. */
+function prefixoComum_(descs) {
+  if (!descs.length) return '';
+  const ws = descs.map(d => norm_(d).split(/\s+/).filter(Boolean));
+  const out = [];
+  for (let i = 0; i < ws[0].length; i++) { const w = ws[0][i]; if (ws.every(x => x[i] === w)) out.push(w); else break; }
+  const t = out.join(' ');
+  return /^(pix( para| de)?|compra|pagamento|boleto)?$/.test(t) ? '' : t;
 }
 
 /* demo-seed.js — dados fictícios do modo demonstração (casal Ana e Pedro), relativos ao mês atual. */
