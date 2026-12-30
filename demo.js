@@ -2621,17 +2621,29 @@ function geminiModelo_() {
 function geminiGerar_(corpo) {
   const chave = cfg_('GEMINI_API_KEY');
   if (!chave) throw new Error('Assistente sem chave do Gemini. Cadastre em Mais › Assistente.');
-  const modelo = geminiModelo_();
-  const r = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + modelo + ':generateContent', {
-    method: 'post', contentType: 'application/json', headers: { 'x-goog-api-key': chave },
-    payload: JSON.stringify(corpo), muteHttpExceptions: true
-  });
-  const cod = r.getResponseCode(), txt = r.getContentText();
-  if (cod === 404) { SP_().deleteProperty('GEM_MODELO_AUTO'); CacheService.getScriptCache().remove('GEM_MODELO'); }
-  if (cod === 429) throw new Error('O Gemini pediu uma pausa (limite do plano gratuito). Tente de novo em 1 minuto.');
-  if (cod === 400 && /API key not valid|API_KEY_INVALID/i.test(txt)) throw new Error('Chave do Gemini inválida. Cadastre de novo em Mais › Assistente.');
-  if (cod >= 300) throw new Error('Gemini ' + cod + ': ' + txt.slice(0, 180));
-  return JSON.parse(txt);
+  // modelo principal + reservas: quando o Google está sobrecarregado (503) ou no limite (429), tenta o próximo
+  const principal = geminiModelo_();
+  const modelos = [principal, 'gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash-lite'].filter((m, i, a) => a.indexOf(m) === i);
+  let ultimo = '';
+  for (let i = 0; i < modelos.length; i++) {
+    for (let tent = 0; tent < (i === 0 ? 2 : 1); tent++) {
+      const r = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + modelos[i] + ':generateContent', {
+        method: 'post', contentType: 'application/json', headers: { 'x-goog-api-key': chave },
+        payload: JSON.stringify(corpo), muteHttpExceptions: true
+      });
+      const cod = r.getResponseCode(), txt = r.getContentText();
+      if (cod < 300) return JSON.parse(txt);
+      if (cod === 400 && /API key not valid|API_KEY_INVALID/i.test(txt)) throw new Error('Chave do Gemini inválida. Cadastre de novo em Mais › Assistente.');
+      if (cod === 404 && i === 0) { SP_().deleteProperty('GEM_MODELO_AUTO'); CacheService.getScriptCache().remove('GEM_MODELO'); }
+      ultimo = cod;
+      if (cod === 503 || cod === 500 || cod === 429) { if (tent === 0 && i === 0) Utilities.sleep(900); continue; }
+      if (cod === 404) break;   // modelo não existe para essa chave: vai para o próximo
+      throw new Error('O assistente não conseguiu responder (erro ' + cod + '). Tente de novo.');
+    }
+  }
+  throw new Error(ultimo === 429
+    ? 'O Gemini pediu uma pausa (limite do plano gratuito). Tente de novo em 1 minuto.'
+    : 'O Gemini (Google) está sobrecarregado agora — não é problema do app. Tente de novo em alguns minutos.');
 }
 
 /* ------------------------------------------------------------------ ferramentas */
@@ -2721,7 +2733,11 @@ function agExecutar_(nome, a, email) {
       const rec = soma_(it.filter(l => l.tipo === TIPO.rec)), contas = soma_(it.filter(l => l.tipo !== TIPO.rec && l.tipo !== TIPO.resgatar));
       return { pagamento_dia: d, receita: rec, contas: contas, falta_pagar: soma_(it.filter(l => l.tipo !== TIPO.rec && l.status === 'pendente')), sobra: r2_(rec - contas) };
     });
-    return { r: { mes: mes, receitas: r.receitas, despesas: r.despesas, a_receber: r.aReceber, a_pagar: r.aPagar, guardado: r.guardado, saldo_previsto: r.saldo, em_caixa: r.realizado, por_pagamento: pag } };
+    const gr = {}; ls.filter(l => l.tipo === TIPO.desp).forEach(l => { const g = /^FAT:/.test(String(l.fixo || '')) || l.cat === 'Cartão de crédito' ? 'faturas_cartao' : ({ conta: 'contas_fixas_boletos', cartao: 'compras_no_cartao', avulso: 'pix_e_dia_a_dia' }[grupoLanc_(l)] || 'outros'); gr[g] = r2_((gr[g] || 0) + l.valor); });
+    const maiores = ls.filter(l => l.tipo === TIPO.desp).sort((x, y) => y.valor - x.valor).slice(0, 10).map(l => l.desc + ' ' + l.valor + ' (' + isoDe_(l.data).slice(8) + ')');
+    return { r: { mes: mes, receitas: r.receitas, despesas: r.despesas, a_receber: r.aReceber, a_pagar: r.aPagar, guardado: r.guardado, saldo_previsto: r.saldo, em_caixa: r.realizado, por_pagamento: pag,
+      despesas_por_grupo: gr, despesas_por_categoria: r.porCategoria.slice(0, 10).map(c => ({ categoria: c.nome, valor: r2_(c.valor) })), maiores_despesas: maiores,
+      aviso: gr.faturas_cartao && gr.compras_no_cartao ? 'compras no cartão e faturas podem estar contando duas vezes' : '' } };
   }
   if (nome === 'lancar') {
     const eu = pessoaDe_(lerBase_(), email);
@@ -2831,6 +2847,7 @@ function agInstrucoes_(email) {
     '- Para excluir: primeiro pergunte confirmando nome e valor; só chame excluir com confirmado=true depois do "sim".',
     '- Depois de agir, diga o que fez com valores (ex.: "✅ Luz R$ 230,00 paga, Pix para Ana."). Se pedirem para desfazer, use desfazer.',
     '- "muda/coloca todos os X na categoria Y" → categoria_em_lote com texto=X (todos os meses). "sempre"/"daqui pra frente" → lembrar=true. Diga quantos mudou.',
+    '- "detalhe/de onde vem as despesas", "por que gastei tanto" → resumo e explique por grupo e as maiores; avise se compras no cartão + faturas podem estar contando duas vezes, ou Pix para a própria pessoa.',
     '- Perguntas ("quanto falta pagar?", "quanto sobra do dia 16?") → use resumo/buscar e responda com números.',
     'Pessoas: ' + base.pes.map(p => p.nome).join(', ') + ' (despesa conjunta = "Casa"). Quem está falando: ' + (eu ? eu.nome : email) + '.',
     'Formas de pagamento já usadas: ' + Object.keys(pags).sort((a, b) => pags[b] - pags[a]).slice(0, 15).join(', ') + '.',

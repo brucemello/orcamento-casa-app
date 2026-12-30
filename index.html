@@ -342,7 +342,7 @@ nav .fab svg{width:28px;height:28px}
   </header>
   <div class="duo">
     <button class="mini rec" data-go="trans" data-f="g:receita"><div class="ic"></div><div><small>Receitas</small><b class="num money" id="vRec">—</b><span class="p num money" id="pRec"></span></div></button>
-    <button class="mini desp" data-go="trans" data-f="desp"><div class="ic"></div><div><small>Despesas</small><b class="num money" id="vDesp">—</b><span class="p num money" id="pDesp"></span></div></button>
+    <button class="mini desp" data-detdesp="1"><div class="ic"></div><div><small>Despesas</small><b class="num money" id="vDesp">—</b><span class="p num money" id="pDesp"></span></div></button>
   </div>
   <main id="view"><div class="skel"></div><div class="skel"></div><div class="skel" style="width:60%"></div></main>
 </div>
@@ -370,7 +370,7 @@ nav .fab svg{width:28px;height:28px}
 <div class="sync" id="sync">Salvando…</div>
 
 <script src="config.js"></script>
-<script>window.VERSAO_WEB = '7b80de6 · 29/12 21:35';</script>
+<script>window.VERSAO_WEB = 'b6aadaf · 30/12 00:58';</script>
 <script src="api.js"></script>
 <script>
 /* ======================================================================= ícones */
@@ -734,6 +734,31 @@ function formCatLote() {
     '<div class="catgrid">' + cats.map(c => '<button data-catlote="' + esc(c.nome) + '"' + (c.pai ? ' style="opacity:.85"' : '') + '><span>' + esc(c.icone) + '</span>' + esc(c.pai ? c.pai + ' › ' + c.nome : c.nome) + '</button>').join('') + '</div>' +
     '<div class="sw"><div><b>Usar sempre para lançamentos parecidos</b><small>Os próximos com o mesmo nome (Apple Pay, banco, importação) já entram nessa categoria</small></div><button class="tog" data-catlotelembrar="1"></button></div>' +
     '<button class="btn" data-catloteok="1" disabled>Escolha a categoria</button>');
+}
+
+/* ---- de onde vêm as despesas do mês (toque no quadro Despesas) */
+function formDetalheDespesas() {
+  const d = S.d, ls = d.lancamentos.filter(l => l.tipo === 'Despesa' || l.tipo === 'Guardar');
+  const ehFatura = l => /^FAT:/.test(l.fixo || '') || l.cat === 'Cartão de crédito';
+  const grupos = [
+    ['🧾 Contas fixas e boletos', l => l.tipo === 'Despesa' && !ehFatura(l) && l.grupo === 'conta'],
+    ['💳 Faturas de cartão', l => l.tipo === 'Despesa' && ehFatura(l)],
+    ['🛍️ Compras no cartão', l => l.tipo === 'Despesa' && l.grupo === 'cartao' && !ehFatura(l)],
+    ['⚡ Pix e dia a dia', l => l.tipo === 'Despesa' && l.grupo === 'avulso' && !ehFatura(l)],
+    ['🐷 Guardado em caixinha', l => l.tipo === 'Guardar']
+  ].map(g => { const it = ls.filter(g[1]).sort((a, b) => b.valor - a.valor); return { nome: g[0], it: it, tot: it.reduce((a, l) => a + l.valor, 0) }; }).filter(g => g.it.length);
+  const total = grupos.reduce((a, g) => a + g.tot, 0);
+  const fat = grupos.find(g => /Faturas/.test(g.nome)), comp = grupos.find(g => /Compras no cartão/.test(g.nome));
+  const eu = norm((d.eu.nome || '').split(' ')[0]);
+  const paraMim = ls.filter(l => /pix|transf/i.test(l.desc + ' ' + (l.pag || '')) && eu.length > 2 && new RegExp('\\b' + eu + '\\b').test(norm(l.desc)));
+  let h = '<h3>De onde vêm as despesas<button data-close="1">×</button></h3>' +
+    '<div class="dayh"><span>' + mesNome(d.chave, true) + (d.prefs.quem ? ' · ' + esc(d.prefs.quem) : '') + '</span><span class="num money">' + brl(total) + '</span></div>';
+  if (fat && comp && d.prefs.comCartoes) h += '<div class="note" style="border-left:3px solid var(--warn)"><b>⚠️ Pode estar contando duas vezes:</b> compras no cartão (<span class="money">' + brl(comp.tot) + '</span>) e faturas (<span class="money">' + brl(fat.tot) + '</span>). A fatura já paga essas compras. <a data-pref="comCartoes" style="color:var(--g1);font-weight:700;cursor:pointer">Tirar compras no cartão dos totais</a></div>';
+  if (paraMim.length) h += '<div class="note" style="border-left:3px solid var(--warn)"><b>⚠️ ' + paraMim.length + ' Pix para você mesmo</b> (<span class="money">' + brl(paraMim.reduce((a, l) => a + l.valor, 0)) + '</span>) contam como despesa: ' + paraMim.slice(0, 4).map(l => esc(l.desc) + ' ' + brl(l.valor)).join(', ') + (paraMim.length > 4 ? '…' : '') + '. Transferência entre contas suas não é gasto: apague ou use Selecionar › Apagar.</div>';
+  h += grupos.map((g, gi) => '<div class="card list" style="margin-top:12px"><div class="row" data-detg="' + gi + '"><div class="nm"><div style="font-weight:700">' + g.nome + '</div><small>' + g.it.length + ' lançamento' + (g.it.length > 1 ? 's' : '') + ' · ' + Math.round(g.tot / (total || 1) * 100) + '%</small></div><div class="v num desp"><span class="money">' + brl(g.tot) + '</span></div></div>' +
+    g.it.slice(0, S.detAberto === gi ? 200 : 3).map(l => '<div class="row" data-edit="' + l.id + '" style="padding-left:28px"><div class="nm"><div style="font-size:14px">' + esc(l.desc) + '</div><small>' + l.data.slice(8) + '/' + l.data.slice(5, 7) + ' · ' + esc(l.cat || '') + (l.pag ? ' · ' + esc(l.pag) : '') + '</small></div><div class="v num" style="font-size:14px"><span class="money">' + brl(l.valor) + '</span></div></div>').join('') +
+    (g.it.length > 3 ? '<div class="row" data-detg="' + gi + '" style="justify-content:center;color:var(--g1);font-weight:700;font-size:14px">' + (S.detAberto === gi ? 'mostrar menos' : 'ver os ' + g.it.length) + '</div>' : '') + '</div>').join('');
+  abrir(h);
 }
 
 /* ---- procurar duplicados já gravados */
@@ -1852,7 +1877,7 @@ function marcar(id) {
 
 /* ======================================================================= eventos */
 document.addEventListener('click', e => {
-  const t = e.target.closest('button,[data-edit],[data-fixo],[data-cat],[data-cxedit],[data-pes],[data-catedit],[data-reload],[data-go],a[data-novo],a[data-novofixo],a[data-movcx],[data-pinset],[data-pinoff],[data-pinlock],[data-publicar],[data-recarregar],[data-bioon],[data-biooff],[data-sair],[data-atualizarweb],[data-atalho],[data-senha],[data-share],[data-compart],[data-tema],[data-acerto],[data-acertoedit],[data-salvaracerto],[data-delacerto],[data-div],[data-dia],[data-novovenc],[data-novolanc],a[data-pref],a[data-per],[data-contaver],[data-conta],[data-tipoconta],[data-salvarconta],[data-delconta],a[data-lancfat],[data-pagconta],[data-abrir],[data-importar],[data-impconta],[data-impfiltro],[data-impmes],[data-impinv],[data-impmarca],[data-impgravar],[data-dstep],[data-diacfg],[data-diaativar],[data-selmodo],[data-selav],[data-seltodas],[data-selpagar],[data-colarcomp],[data-agex],[data-agenv],[data-agmic],[data-aglimpar],[data-agchave],[data-compusar],[data-gastar],[data-lemb],[data-siri],[data-widget],[data-atab],[data-afiltro],[data-pixcasa],[data-mais],[data-sell],[data-dupsel],[data-catlote]');
+  const t = e.target.closest('button,[data-edit],[data-fixo],[data-cat],[data-cxedit],[data-pes],[data-catedit],[data-reload],[data-go],a[data-novo],a[data-novofixo],a[data-movcx],[data-pinset],[data-pinoff],[data-pinlock],[data-publicar],[data-recarregar],[data-bioon],[data-biooff],[data-sair],[data-atualizarweb],[data-atalho],[data-senha],[data-share],[data-compart],[data-tema],[data-acerto],[data-acertoedit],[data-salvaracerto],[data-delacerto],[data-div],[data-dia],[data-novovenc],[data-novolanc],a[data-pref],a[data-per],[data-contaver],[data-conta],[data-tipoconta],[data-salvarconta],[data-delconta],a[data-lancfat],[data-pagconta],[data-abrir],[data-importar],[data-impconta],[data-impfiltro],[data-impmes],[data-impinv],[data-impmarca],[data-impgravar],[data-dstep],[data-diacfg],[data-diaativar],[data-selmodo],[data-selav],[data-seltodas],[data-selpagar],[data-colarcomp],[data-agex],[data-agenv],[data-agmic],[data-aglimpar],[data-agchave],[data-compusar],[data-gastar],[data-lemb],[data-siri],[data-widget],[data-atab],[data-afiltro],[data-pixcasa],[data-mais],[data-sell],[data-dupsel],[data-catlote],[data-detdesp],[data-detg]');
   if (!t) return;
   const ds = t.dataset;
   if (ds.pay) { e.stopPropagation(); return marcar(ds.pay); }
@@ -1958,6 +1983,8 @@ document.addEventListener('click', e => {
     return call('apiLote', 'cat', cl.ids, { cat: cl.cat, lembrar: cl.lembrar }, S.chave).then(aplicar, () => carregar(S.chave));
   }
   if (ds.dups) return formDuplicados();
+  if (ds.detdesp) { S.detAberto = -1; return formDetalheDespesas(); }
+  if (ds.detg !== undefined) { S.detAberto = S.detAberto === +ds.detg ? -1 : +ds.detg; return formDetalheDespesas(); }
   if (ds.dupsel) { e.stopPropagation(); S.dupSel.has(ds.dupsel) ? S.dupSel.delete(ds.dupsel) : S.dupSel.add(ds.dupsel); return desenharDuplicados(); }
   if (ds.dupapagar) return apagarVarios([...S.dupSel]);
   if (ds.swdel) { e.stopPropagation(); return apagarDeslizando(ds.swdel); }
