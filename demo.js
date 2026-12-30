@@ -1512,7 +1512,7 @@ function rotear_(req) {
     apiPinStatus: apiPinStatus, apiPinEntrar: apiPinEntrar, apiPinDefinir: apiPinDefinir, apiPinBloquear: apiPinBloquear,
     apiBioRegistrar: apiBioRegistrar, apiBioEntrar: apiBioEntrar, apiBioRemover: apiBioRemover,
     apiPublicar: apiPublicar, apiSair: apiSair, apiAtalhoChave: apiAtalhoChave, apiAtalhoRemover: apiAtalhoRemover,
-    apiSenhaDefinir: apiSenhaDefinir, apiAcerto: apiAcerto, apiConta: apiConta, apiImportar: apiImportar, apiDiarias: apiDiarias, apiDiariaConfig: apiDiariaConfig, apiMarcarVarios: apiMarcarVarios, apiLerComprovante: apiLerComprovante, apiAgente: apiAgente, apiAgenteChave: apiAgenteChave, apiFrase: apiFrase, apiLembrete: apiLembrete
+    apiSenhaDefinir: apiSenhaDefinir, apiAcerto: apiAcerto, apiConta: apiConta, apiImportar: apiImportar, apiDuplicados: apiDuplicados, apiDiarias: apiDiarias, apiDiariaConfig: apiDiariaConfig, apiMarcarVarios: apiMarcarVarios, apiLerComprovante: apiLerComprovante, apiAgente: apiAgente, apiAgenteChave: apiAgenteChave, apiFrase: apiFrase, apiLembrete: apiLembrete
   };
   const fn = ACOES_[req.acao];
   if (!fn) throw new Error('Ação inválida');
@@ -2443,9 +2443,16 @@ function apiImportar(itens, op, chave) {
   prev.forEach(p => { delete p._d; });
   if (!op.gravar) return { previa: prev };
   const novos = prev.filter((p, i) => p.ok && (itens[i].incluir !== false) && (!p.dup || itens[i].incluir === true));
+  let gravados = 0;
   if (novos.length) comLock_(() => {
+    // dentro da trava, confere de novo pelo FITID: dois toques em "Importar" (ou o mesmo arquivo de novo) não duplicam
+    const ja = {};
+    lerBase_().lanc.forEach(l => { const m = String(l.obs || '').match(/fitid:(\S+)/); if (m) ja[m[1]] = 1; });
     const agora = new Date(), sh = aba_(ABA.lanc);
-    const linhas = novos.map(p => linhaDe_('lanc', {
+    const lista = novos.filter(p => !(p.fitid && ja[p.fitid]));
+    gravados = lista.length;
+    if (!lista.length) return;
+    const linhas = lista.map(p => linhaDe_('lanc', {
       id: novoId_('L'), data: dataIso_(p.data), tipo: p.tipo, desc: p.desc, cat: p.cat, valor: p.valor,
       quem: eu ? eu.nome : CASA, pag: op.conta || '', status: STATUS.pago, cx: '', fixo: '', parcela: '',
       obs: p.fitid ? 'fitid:' + p.fitid : 'extrato', por: email, em: agora
@@ -2454,7 +2461,7 @@ function apiImportar(itens, op, chave) {
     log_(email, 'app', 'importar', 'Lançamentos', '', 'extrato', linhas.length + ' lançamentos' + (op.conta ? ' (' + op.conta + ')' : ''));
   });
   const d = dadosMes_(chaveValida_(chave, prefs_()), email);
-  d.importados = novos.length;
+  d.importados = gravados;
   return d;
 }
 
@@ -2478,6 +2485,56 @@ function palavrasIguais_(a, b) {
 function marcarDup_(p, l, nivel) {
   p.dup = true; p.dupNivel = nivel;
   p.dupDe = l.desc ? l.desc + ' · ' + Utilities.formatDate(l.data, tz_(), 'dd/MM') + (l.pag ? ' · ' + l.pag : '') : '';
+}
+
+/**
+ * Duplicados já gravados: mesmo tipo, valor e dia, e descrição igual ou com nome em comum.
+ * acao 'listar' → { grupos: [{ itens: [...], sugerir: [ids para apagar] }] } · 'apagar' (ids) → dados do mês.
+ */
+function apiDuplicados(acao, ids, chave) {
+  const email = exigirApp_();
+  if (acao === 'apagar') {
+    if (!Array.isArray(ids) || !ids.length) throw new Error('Nada selecionado.');
+    let n = 0;
+    comLock_(() => {
+      const sh = aba_(ABA.lanc), alvo = {};
+      ids.forEach(id => { alvo[String(id)] = 1; });
+      lerBase_().lanc.filter(l => alvo[l.id]).sort((a, b) => b.row - a.row).forEach(l => { sh.deleteRow(l.row); n++; });
+      log_(email, 'app', 'excluido', 'Lançamentos', '', 'duplicados', n + ' lançamentos');
+    });
+    const d = dadosMes_(chaveValida_(chave, prefs_()), email);
+    d.apagados = n;
+    return d;
+  }
+  const base = lerBase_(), porChave = {};
+  base.lanc.forEach(l => {
+    if (!l.id || !l.valor) return;
+    const k = l.tipo + '|' + l.valor.toFixed(2) + '|' + isoDe_(l.data);
+    (porChave[k] = porChave[k] || []).push(l);
+  });
+  const origem = l => /^fitid:|^extrato/.test(l.obs || '') ? 'extrato' : /^Veio/.test(l.obs || '') ? 'automático' : l.fixo ? 'fixo' : 'manual';
+  const grupos = [];
+  Object.keys(porChave).forEach(k => {
+    const ls = porChave[k]; if (ls.length < 2) return;
+    // separa em grupos de descrições parecidas
+    const usados = {};
+    ls.forEach((a, i) => {
+      if (usados[a.id]) return;
+      const g = [a]; usados[a.id] = 1;
+      ls.slice(i + 1).forEach(b => { if (!usados[b.id] && (norm_(a.desc) === norm_(b.desc) || palavrasIguais_(a.desc, b.desc) > 0)) { g.push(b); usados[b.id] = 1; } });
+      if (g.length < 2) return;
+      // fica o mais antigo que não veio de extrato (ex.: o do Apple Pay); os demais são sugeridos para apagar
+      const ordem = g.slice().sort((x, y) => (origem(x) === 'extrato') - (origem(y) === 'extrato') || ((x.em ? x.em.getTime() : 0) - (y.em ? y.em.getTime() : 0)) || (x.row - y.row));
+      const iguais = g.every(x => norm_(x.desc) === norm_(g[0].desc)), temExtrato = g.some(x => origem(x) === 'extrato');
+      grupos.push({
+        data: isoDe_(a.data), valor: a.valor, tipo: a.tipo,
+        itens: ordem.map(x => ({ id: x.id, desc: x.desc, pag: x.pag, quem: x.quem, status: x.status, origem: origem(x) })),
+        sugerir: (iguais || temExtrato) ? ordem.slice(1).map(x => x.id) : []
+      });
+    });
+  });
+  grupos.sort((a, b) => a.data < b.data ? 1 : -1);
+  return { grupos: grupos };
 }
 
 // ---- src/app/Relatorios.js

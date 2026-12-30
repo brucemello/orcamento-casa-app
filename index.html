@@ -78,6 +78,12 @@ body:not([data-tab="inicio"]) .months{margin-bottom:2px}
 /* Mais não depende de mês nem de pessoa: cabeçalho só com o nome */
 body[data-tab="mais"] .people,body[data-tab="mais"] .months{display:none}
 body[data-tab="mais"] .top{padding-bottom:6px}
+#selbar{position:fixed;left:12px;right:12px;bottom:calc(86px + env(safe-area-inset-bottom));z-index:40;background:var(--card);border:1px solid var(--line);border-radius:18px;box-shadow:0 10px 30px rgba(0,0,0,.35);padding:10px 10px 10px 16px;display:flex;align-items:center;justify-content:space-between;gap:10px}
+.row.selon{background:color-mix(in srgb,var(--g1) 12%,var(--card))}
+.swwrap{position:relative;overflow:hidden}
+.swwrap>.row{position:relative;z-index:1;background:var(--card);transition:transform .2s}
+.swwrap.arrastando>.row{transition:none}
+.swdel{position:absolute;top:0;right:0;bottom:0;width:92px;border:0;background:var(--desp);color:#fff;font:inherit;font-weight:800;font-size:15px}
 .voltar{border:0;background:none;color:var(--g1);font:inherit;font-weight:700;font-size:16px;padding:4px 0;cursor:pointer}
 .duo{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:-44px 16px 0;position:relative;z-index:2}
 .mini{background:var(--card);border-radius:18px;padding:14px;box-shadow:var(--shadow);display:flex;gap:10px;align-items:center;border:0;text-align:left}
@@ -361,7 +367,7 @@ nav .fab svg{width:28px;height:28px}
 <div class="sync" id="sync">Salvando…</div>
 
 <script src="config.js"></script>
-<script>window.VERSAO_WEB = '3e1d93d · 29/12 20:23';</script>
+<script>window.VERSAO_WEB = '2835bae · 29/12 21:23';</script>
 <script src="api.js"></script>
 <script>
 /* ======================================================================= ícones */
@@ -450,6 +456,7 @@ function aplicar(d) {
   setTimeout(checarLembretes, 500);
 }
 
+
 /* ---- lembretes do banco ("boleto vence amanhã"): popup ao abrir + quadro Avisos */
 function quandoVence(iso) {
   const n = diasAte(iso), dm = iso.slice(8) + '/' + iso.slice(5, 7);
@@ -536,6 +543,7 @@ function render() {
   $('#pDesp').textContent = r.aPagar ? 'a pagar ' + brl(r.aPagar) : 'tudo pago ✓';
   document.querySelectorAll('nav [data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === S.tab));
   $('#view').innerHTML = ({ inicio: vInicio, trans: vTrans, plano: vPlano, mais: vMais })[S.tab]();
+  barraSelecao();
 }
 
 const catDe = nome => (S.d.categorias.find(c => c.nome === nome) || { icone: '📦', cor: '#94a3b8' });
@@ -550,6 +558,11 @@ function rowL(l) {
   const k = KTIPO[l.tipo], pago = l.status === 'pago', late = !pago && diasAte(l.data) < 0;
   const dd = l.diaria, txtD = dd && dd.qtd ? '🗓️ +' + dd.qtd + (dd.qtd === 1 ? ' diária extra' : ' diárias extras') : '';
   const sub = [txtD, l.tipo === 'Guardar' ? 'Guardar → ' + l.cx : l.tipo === 'Resgatar' ? 'Resgate ← ' + l.cx : l.cat, S.d.solo ? '' : l.quem, l.pag, l.parcela].filter(Boolean).join(' · ');
+  if (S.selL) {
+    const on = S.selL.has(l.id);
+    return '<div class="row' + (on ? ' selon' : '') + '" data-sell="' + l.id + '"><button class="chk' + (on ? ' on' : '') + '" data-sell="' + l.id + '" style="margin:0 10px 0 0">' + ic('check', 3) + '</button>' + iconeL(l) +
+      '<div class="nm"><div>' + esc(l.desc) + '</div><small>' + esc(sub) + ' · ' + l.data.slice(8) + '/' + l.data.slice(5, 7) + '</small></div><div class="v ' + k + ' num"><span class="money">' + sinal(l) + ' ' + brl(l.valor) + '</span></div></div>';
+  }
   return '<div class="row' + (pago ? '' : ' pend') + '" data-edit="' + l.id + '">' + iconeL(l) +
     '<div class="nm"><div>' + esc(l.desc) + (pago && l.por && l.por !== S.d.eu.nome ? '<span class="por">✓ ' + esc(l.por) + '</span>' : '') + (l.fixo ? ' <span style="color:var(--muted)">' + ic('repeat').replace('<svg', '<svg style="width:12px;height:12px;vertical-align:-1px"') + '</span>' : '') + '</div><small>' + esc(sub) + '</small></div>' +
     '<div class="v ' + k + ' num"><span class="money">' + sinal(l) + ' ' + brl(l.valor) + '</span><small>' + (pago ? (l.tipo === 'Receita' ? 'recebido' : 'pago') : late ? '<span style="color:var(--desp)">atrasado</span>' : 'dia ' + l.dia) + '</small></div>' +
@@ -644,6 +657,88 @@ function vInicio() {
   return h;
 }
 
+/* ---- deslizar a linha para a esquerda: aparece "Apagar" (como nos apps do iPhone) */
+(function () {
+  let ini = null;
+  const fecharTodos = exceto => document.querySelectorAll('.swwrap.aberta').forEach(w => { if (w !== exceto) { w.classList.remove('aberta'); w.firstChild.style.transform = ''; } });
+  document.addEventListener('touchstart', e => {
+    const row = e.target.closest('#view .row[data-edit]');
+    if (!row || S.selL || e.target.closest('button')) { if (!e.target.closest('.swdel')) fecharTodos(); return; }
+    let w = row.parentNode;
+    if (!w.classList.contains('swwrap')) {
+      w = document.createElement('div'); w.className = 'swwrap';
+      row.parentNode.insertBefore(w, row); w.appendChild(row);
+      const b = document.createElement('button'); b.className = 'swdel'; b.dataset.swdel = row.dataset.edit; b.textContent = 'Apagar'; w.appendChild(b);
+    }
+    fecharTodos(w);
+    ini = { x: e.touches[0].clientX, y: e.touches[0].clientY, w: w, row: row, base: w.classList.contains('aberta') ? -92 : 0, horiz: null };
+  }, { passive: true });
+  document.addEventListener('touchmove', e => {
+    if (!ini) return;
+    const dx = e.touches[0].clientX - ini.x, dy = e.touches[0].clientY - ini.y;
+    if (ini.horiz === null && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) ini.horiz = Math.abs(dx) > Math.abs(dy);
+    if (!ini.horiz) return;
+    ini.w.classList.add('arrastando');
+    ini.dx = Math.max(-140, Math.min(0, ini.base + dx));
+    ini.row.style.transform = 'translateX(' + ini.dx + 'px)';
+  }, { passive: true });
+  document.addEventListener('touchend', () => {
+    if (!ini) return;
+    const st = ini; ini = null;
+    st.w.classList.remove('arrastando');
+    if (!st.horiz) return;
+    const abre = st.dx < -50;
+    st.w.classList.toggle('aberta', abre); st.row.style.transform = abre ? 'translateX(-92px)' : '';
+    // engole o clique que viria depois do arrasto (não abre o formulário)
+    const engolir = ev => { ev.stopPropagation(); ev.preventDefault(); };
+    document.addEventListener('click', engolir, { capture: true, once: true });
+    setTimeout(() => document.removeEventListener('click', engolir, { capture: true }), 350);
+  });
+})();
+function apagarDeslizando(id) {
+  const antes = S.d.lancamentos.slice(), l = antes.find(x => x.id === id);
+  if (!l || /^tmp/.test(id)) return;
+  S.d.lancamentos = S.d.lancamentos.filter(x => x.id !== id);
+  render(); toast('Apagado: ' + l.desc);
+  call('apiExcluir', 'lanc', id, S.chave).then(aplicar, () => { S.d.lancamentos = antes; render(); });
+}
+
+/* ---- seleção de vários lançamentos (Transações) */
+function barraSelecao() {
+  let b = $('#selbar');
+  if (!S.selL || S.tab !== 'trans') { if (b) b.remove(); return; }
+  if (!b) { b = document.createElement('div'); b.id = 'selbar'; document.body.appendChild(b); }
+  const n = S.selL.size, tot = S.d.lancamentos.concat(S.d.proximos || []).filter(l => S.selL.has(l.id)).reduce((a, l) => a + l.valor, 0);
+  b.innerHTML = '<span><b>' + n + '</b> selecionado' + (n === 1 ? '' : 's') + (n ? ' · <span class="money">' + brl(tot) + '</span>' : '') + '</span><button class="btn" data-selapagar="1"' + (n ? '' : ' disabled') + ' style="width:auto;margin:0;padding:10px 18px;background:var(--desp)">Apagar</button>';
+}
+function apagarVarios(ids) {
+  if (!ids.length) return;
+  if (!confirm('Apagar ' + ids.length + ' lançamento' + (ids.length > 1 ? 's' : '') + '? Não dá para desfazer.')) return;
+  const antes = S.d.lancamentos.slice(), set = new Set(ids);
+  S.d.lancamentos = S.d.lancamentos.filter(l => !set.has(l.id));
+  S.selL = null; render(); fechar(); toast(ids.length + ' apagado' + (ids.length > 1 ? 's' : '') + ' ✓');
+  call('apiDuplicados', 'apagar', ids, S.chave).then(aplicar, () => { S.d.lancamentos = antes; render(); });
+}
+/* ---- procurar duplicados já gravados */
+function formDuplicados() {
+  abrir('<h3>🧹 Duplicados<button data-close="1">×</button></h3><div class="empty">Procurando…</div>');
+  call('apiDuplicados', 'listar', null, S.chave).then(r => {
+    S.dups = r.grupos; S.dupSel = new Set(); r.grupos.forEach(g => g.sugerir.forEach(id => S.dupSel.add(id)));
+    desenharDuplicados();
+  });
+}
+function desenharDuplicados() {
+  const gs = S.dups || [];
+  let h = '<h3>🧹 Duplicados<button data-close="1">×</button></h3>';
+  if (!gs.length) { abrir(h + '<div class="empty">Nenhum lançamento duplicado. 🎉</div>'); return; }
+  h += '<div class="note">Mesmo valor, mesmo dia e descrição parecida. Os marcados serão apagados; em cada grupo fica o primeiro (de preferência o que veio do Apple Pay/banco ou foi lançado à mão).</div>';
+  h += gs.map(g => '<div class="dayh" style="margin-top:12px"><span>' + g.data.slice(8) + '/' + g.data.slice(5, 7) + ' · ' + g.itens.length + ' iguais</span><span class="num money">' + brl(g.valor) + '</span></div><div class="card list">' +
+    g.itens.map(x => { const on = S.dupSel.has(x.id); return '<div class="row" data-dupsel="' + x.id + '" style="' + (on ? '' : 'opacity:.75') + '"><button class="chk' + (on ? ' on late' : '') + '" data-dupsel="' + x.id + '" style="margin:0 10px 0 0">' + ic('check', 3) + '</button><div class="nm"><div>' + esc(x.desc) + '</div><small>' + esc([x.origem, x.pag, x.status].filter(Boolean).join(' · ')) + '</small></div>' + (on ? '<small style="color:var(--desp);font-weight:700">apagar</small>' : '<small style="color:var(--rec);font-weight:700">fica</small>') + '</div>'; }).join('') + '</div>').join('');
+  const n = S.dupSel.size;
+  h += '<button class="btn" data-dupapagar="1"' + (n ? '' : ' disabled') + ' style="background:var(--desp);margin-top:14px">Apagar ' + n + ' duplicado' + (n === 1 ? '' : 's') + '</button>';
+  abrir(h);
+}
+
 /* gráficos que saíram do Início e moraram na Análise */
 function serieHtml() {
   const d = S.d; let se = d.serie; const i0 = se.findIndex(x => x.receitas || x.despesas); if (i0 > 0) se = se.slice(i0); se = se.slice(-6);
@@ -702,6 +797,9 @@ function vTrans() {
   const segs = '<div class="seg" style="margin-bottom:4px">' + [['mensal', '🧾 Contas'], ['dia', '💳 Dia a dia'], ['cal', '📅 Calendário']]
     .map(x => '<button class="' + (per === x[0] ? 'on tema' : '') + '" data-per="' + x[0] + '">' + x[1] + '</button>').join('') + '</div>';
   let h = '<section class="sec">' + segs;
+  if (per !== 'cal') h += '<div style="display:flex;gap:8px;justify-content:flex-end;margin:6px 0 2px">' +
+    (S.selL ? '<button class="chip" data-selmodol="todos">Selecionar todos</button><button class="chip on" data-selmodol="sair">Cancelar</button>'
+      : '<button class="chip" data-dups="1">🧹 Duplicados</button><button class="chip" data-selmodol="entrar">Selecionar</button>') + '</div>';
   if (per === 'hist') return h + '<div class="dayh"><span>Histórico</span><a data-per="mensal" style="color:var(--g1);cursor:pointer">voltar</a></div>' + vHist() + '</section>';
   if (per === 'prox') {
     const ls = filtroBusca(d.proximos.filter(l => l.status !== 'pago'));
@@ -883,7 +981,7 @@ function vMais() {
   sec.cx = '<section class="sec"><h2>Caixinhas <a data-novo="cx">+ nova</a></h2><div class="card list">' + (d.caixinhas.map(c =>
     '<div class="row" data-cxedit="' + esc(c.nome) + '"><div class="cic" style="background:#f1eafe">' + esc(c.icone) + '</div><div class="nm"><div>' + esc(c.nome) + '</div><small class="num">' + (c.meta ? c.pct + '% da meta de <span class="money">' + brl(c.meta) + '</span>' : 'sem meta') + '</small>' +
     (c.meta ? '<div class="prog"><i style="width:' + c.pct + '%;background:var(--cx)"></i></div>' : '') + '</div><div class="v cx num money">' + brl(c.saldo) + '</div></div>').join('') || '<div class="empty">Nenhuma caixinha.</div>') + '</div></section>';
-  sec.importar = '<section class="sec"><h2>Importar</h2><div class="card list"><div class="row" data-importar="1"><span style="font-size:20px">📄</span><div class="nm"><div>Importar extrato ou fatura (OFX/CSV)</div><small>Do app/site do banco; ignora o que já foi lançado</small></div>' + ic('chev').replace('<svg', '<svg style="width:18px;height:18px;color:var(--muted)"') + '</div></div></section>';
+  sec.importar = '<section class="sec"><h2>Importar</h2><div class="card list"><div class="row" data-importar="1"><span style="font-size:20px">📄</span><div class="nm"><div>Importar extrato ou fatura (PDF, OFX ou CSV)</div><small>Do app/site do banco; ignora o que já foi lançado</small></div>' + ic('chev').replace('<svg', '<svg style="width:18px;height:18px;color:var(--muted)"') + '</div><div class="row" data-dups="1"><span style="font-size:20px">🧹</span><div class="nm"><div>Procurar duplicados</div><small>Mesmo valor e dia com descrição parecida</small></div></div></div></section>';
   sec.contas = '<section class="sec"><h2>Contas e cartões <a data-conta="nova">+ nova</a></h2><div class="card list">' + ((d.contas || []).length ? d.contas.map(c =>
     '<div class="row" data-contaver="' + esc(c.nome) + '"><div class="cic" style="background:' + c.cor + '33">' + esc(c.icone) + '</div><div class="nm"><div>' + esc(c.nome) + '</div><small>' + esc(c.tipo) +
     (c.tipo === 'Cartão de crédito' ? ' · fecha dia ' + c.fechamento + ' · vence dia ' + c.vencimento : '') + '</small></div>' +
@@ -1737,7 +1835,7 @@ function marcar(id) {
 
 /* ======================================================================= eventos */
 document.addEventListener('click', e => {
-  const t = e.target.closest('button,[data-edit],[data-fixo],[data-cat],[data-cxedit],[data-pes],[data-catedit],[data-reload],[data-go],a[data-novo],a[data-novofixo],a[data-movcx],[data-pinset],[data-pinoff],[data-pinlock],[data-publicar],[data-recarregar],[data-bioon],[data-biooff],[data-sair],[data-atualizarweb],[data-atalho],[data-senha],[data-share],[data-compart],[data-tema],[data-acerto],[data-acertoedit],[data-salvaracerto],[data-delacerto],[data-div],[data-dia],[data-novovenc],[data-novolanc],a[data-pref],a[data-per],[data-contaver],[data-conta],[data-tipoconta],[data-salvarconta],[data-delconta],a[data-lancfat],[data-pagconta],[data-abrir],[data-importar],[data-impconta],[data-impfiltro],[data-impmes],[data-impinv],[data-impmarca],[data-impgravar],[data-dstep],[data-diacfg],[data-diaativar],[data-selmodo],[data-selav],[data-seltodas],[data-selpagar],[data-colarcomp],[data-agex],[data-agenv],[data-agmic],[data-aglimpar],[data-agchave],[data-compusar],[data-gastar],[data-lemb],[data-siri],[data-widget],[data-atab],[data-afiltro],[data-pixcasa],[data-mais]');
+  const t = e.target.closest('button,[data-edit],[data-fixo],[data-cat],[data-cxedit],[data-pes],[data-catedit],[data-reload],[data-go],a[data-novo],a[data-novofixo],a[data-movcx],[data-pinset],[data-pinoff],[data-pinlock],[data-publicar],[data-recarregar],[data-bioon],[data-biooff],[data-sair],[data-atualizarweb],[data-atalho],[data-senha],[data-share],[data-compart],[data-tema],[data-acerto],[data-acertoedit],[data-salvaracerto],[data-delacerto],[data-div],[data-dia],[data-novovenc],[data-novolanc],a[data-pref],a[data-per],[data-contaver],[data-conta],[data-tipoconta],[data-salvarconta],[data-delconta],a[data-lancfat],[data-pagconta],[data-abrir],[data-importar],[data-impconta],[data-impfiltro],[data-impmes],[data-impinv],[data-impmarca],[data-impgravar],[data-dstep],[data-diacfg],[data-diaativar],[data-selmodo],[data-selav],[data-seltodas],[data-selpagar],[data-colarcomp],[data-agex],[data-agenv],[data-agmic],[data-aglimpar],[data-agchave],[data-compusar],[data-gastar],[data-lemb],[data-siri],[data-widget],[data-atab],[data-afiltro],[data-pixcasa],[data-mais],[data-sell],[data-dupsel]');
   if (!t) return;
   const ds = t.dataset;
   if (ds.pay) { e.stopPropagation(); return marcar(ds.pay); }
@@ -1801,7 +1899,7 @@ document.addEventListener('click', e => {
   if (ds.qpad) { S.d.prefs.quemPadrao = ds.qpad; render(); return call('apiPrefs', { quemPadrao: ds.qpad }, S.chave).then(aplicar); }
   if (ds.per && !ds.go) { S.periodo = ds.per; S.filtro = 'todas'; return render(); }
   if (ds.mais !== undefined) { S.maisSub = ds.mais; render(); return window.scrollTo(0, 0); }
-  if (ds.tab) { if (ds.tab === 'mais') S.maisSub = ''; S.tab = ds.tab; if (ds.tab !== 'trans') { S.filtro = 'todas'; S.busca = ''; } render(); return window.scrollTo(0, 0); }
+  if (ds.tab) { S.selL = null; if (ds.tab === 'mais') S.maisSub = ''; S.tab = ds.tab; if (ds.tab !== 'trans') { S.filtro = 'todas'; S.busca = ''; } render(); return window.scrollTo(0, 0); }
   if (ds.go) {
     S.tab = ds.go; S.filtro = 'todas';
     if (ds.go === 'mais') S.maisSub = ds.sub || '';
@@ -1828,6 +1926,15 @@ document.addEventListener('click', e => {
   }
   if (ds.dia) { S.diaSel = ds.dia; return render(); }
   if (ds.gastar) return formGastar();
+  if (ds.selmodol === 'entrar') { S.selL = new Set(); return render(); }
+  if (ds.selmodol === 'sair') { S.selL = null; return render(); }
+  if (ds.selmodol === 'todos') { const ids = [...document.querySelectorAll('#view [data-sell]')].map(x => x.dataset.sell); const todos = ids.every(id => S.selL.has(id)); ids.forEach(id => todos ? S.selL.delete(id) : S.selL.add(id)); return render(); }
+  if (ds.sell && S.selL) { e.stopPropagation(); S.selL.has(ds.sell) ? S.selL.delete(ds.sell) : S.selL.add(ds.sell); return render(); }
+  if (ds.selapagar) return apagarVarios([...S.selL]);
+  if (ds.dups) return formDuplicados();
+  if (ds.dupsel) { e.stopPropagation(); S.dupSel.has(ds.dupsel) ? S.dupSel.delete(ds.dupsel) : S.dupSel.add(ds.dupsel); return desenharDuplicados(); }
+  if (ds.dupapagar) return apagarVarios([...S.dupSel]);
+  if (ds.swdel) { e.stopPropagation(); return apagarDeslizando(ds.swdel); }
   if (ds.lemb === 'ver') return abrir(lembretesHtml());
   if (ds.lemb) return call('apiLembrete', ds.lemb, ds.id, S.chave).then(d => { aplicar(d); toast(ds.lemb === 'lancar' ? 'Lançado como conta a pagar ✓' : 'Lembrete dispensado'); if ((d.lembretes || []).length) abrir(lembretesHtml()); else fechar(); });
   if (ds.pixcasa) return call('apiPrefs', { pixCasa: ds.pixcasa }, S.chave).then(d => { aplicar(d); toast(ds.pixcasa === 'despesa' ? 'Pix para a casa agora vira despesa' : 'Pix para a casa será ignorado'); });
@@ -1844,8 +1951,10 @@ document.addEventListener('click', e => {
   if (ds.impinv && S.imp) { S.imp.inverter = !S.imp.inverter; return previaImportar(); }
   if (ds.impmarca !== undefined && S.imp) { e.stopPropagation(); const i = +ds.impmarca; S.imp.marcar[i] = !S.imp.marcar[i]; return desenharPrevia(); }
   if (ds.impgravar && S.imp) {
-    const im = S.imp, itens = im.enviar.map((x, i) => ({ data: x.data, valor: x.valor, tipo: x.tipo, desc: x.desc, fitid: x.fitid || '', incluir: !!im.marcar[i] }));
-    return call('apiImportar', itens, { gravar: true, conta: im.conta }, S.chave).then(d => { fechar(); aplicar(d); toast(d.importados + ' lançamento(s) importado(s) ✓'); S.imp = null; });
+    if (S.imp.gravando) return;
+    S.imp.gravando = true; t.disabled = true; t.textContent = 'Importando…';
+    const im = S.imp, itens = im.enviar.map((x, i) => ({ data: x.data, valor: x.valor, tipo: x.tipo, desc: x.desc, fitid: x.fitid || ('h' + hashCurto(x.data + '|' + x.valor + '|' + norm(x.desc) + '|' + i + '|' + (im.conta || ''))), incluir: !!im.marcar[i] }));
+    return call('apiImportar', itens, { gravar: true, conta: im.conta }, S.chave).then(d => { fechar(); aplicar(d); toast(d.importados + ' lançamento(s) importado(s) ✓'); S.imp = null; }, () => { im.gravando = false; t.disabled = false; t.textContent = 'Importar'; });
   }
   if (ds.contaver) return verConta(ds.contaver);
   if (ds.conta === 'nova') return formConta();
